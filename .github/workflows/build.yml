@@ -73,6 +73,13 @@ jobs:
         with:
           path: .work/kernel/linux-6.18.y-*.tar.gz
           key: linux-src-${{ env.KERNEL_REF }}
+      - name: 缓存内核构建树（加速后续增量编译）
+        uses: actions/cache@v4
+        with:
+          path: .work/kernel/src
+          key: kernel-build-${{ env.KERNEL_REF }}-${{ hashFiles('configs/e11.config', 'dts/rk3566-e11.dts') }}
+          restore-keys: |
+            kernel-build-${{ env.KERNEL_REF }}-
       - name: 编译 Image、DTB 与模块
         run: bash scripts/build-kernel.sh full
       - name: 记录产物摘要
