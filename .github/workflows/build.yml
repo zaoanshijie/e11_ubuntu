@@ -229,6 +229,9 @@ jobs:
           cp release-download/e11-kernel/rk3566-e11.roundtrip.dts release-assets/
           cp release-download/e11-rootfs/ubuntu-rootfs.tar.zst release-assets/
           cp release-download/e11-rootfs/rootfs-manifest.txt release-assets/
+          # 仓库内置的成品引导区镜像（原厂安卓机首次转换用，写 0x00000040）
+          (cd bootloader && sha256sum -c cx3566z_boot_0x40_to_32mb.bin.sha256)
+          cp bootloader/cx3566z_boot_0x40_to_32mb.bin release-assets/
           # 用 image job 生成的校验和复核跨 artifact 复制的关键文件
           (cd release-assets && sha256sum -c sha256sums.txt)
           # 去掉重复的旧校验和文件，生成覆盖全部发布资产的总校验和
