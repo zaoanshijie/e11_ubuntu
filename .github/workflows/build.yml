@@ -187,6 +187,7 @@ jobs:
             out/boot.scr
             out/fnEnv.txt
             out/initrd.img-*
+            out/uInitrd-*
             out/image-manifest.txt
             out/sha256sums.txt
           if-no-files-found: error
@@ -221,6 +222,7 @@ jobs:
           cp release-download/e11-image/image-manifest.txt release-assets/
           cp release-download/e11-image/sha256sums.txt release-assets/
           cp release-download/e11-image/initrd.img-* release-assets/
+          cp release-download/e11-image/uInitrd-* release-assets/
           cp release-download/e11-kernel/e11-kernel-*.tar.zst release-assets/
           cp release-download/e11-kernel/e11-kernel-*.sha256 release-assets/
           cp release-download/e11-kernel/kernel-version.txt release-assets/

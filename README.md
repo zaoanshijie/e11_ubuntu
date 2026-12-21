@@ -12,7 +12,7 @@
 - **完整刷机流程**：[`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
 
-> **验证边界**：本仓库目前是**构建框架 + 待实机验证方案**。主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建；**尚未在 E11 实机上启动验证**，所有硬件驱动行为以实机为准。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
+> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复，**内核启动及后续硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
 ---
 
@@ -21,7 +21,7 @@
 ```
 成品 U-Boot（不改，0x40 起 32 MiB）
    └─ boot.scr (mkimage) 加载 boot 分区（ext4, 380 MiB）：
-        Image（主线 6.18.70）+ initrd.img + dtb/rockchip/rk3566-e11.dtb
+        Image（主线 6.18.70）+ uInitrd（mkimage 封装的 initramfs）+ dtb/rockchip/rk3566-e11.dtb
         booti → root=PARTUUID=0e110002-0000-4000-8000-e11b00700002 rw console=ttyS2,1500000 cma=256M fbcon=rotate:3
              └─ p2 rootfs（ext4）：Ubuntu Base 24.04.5 arm64 + 基础软件包
                   └─ 首启 e11-data-init：修复备份 GPT + 格式化 p3 → 挂载 /data（ext4）
@@ -35,7 +35,7 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 |---|---:|---:|---:|---|---|
 | 主 GPT | 0 | 0 | 17,408 B（34 扇区） | `e11-ubuntu-gpt.bin` | `0x00000000` |
 | 引导区 | 64 | 32 KiB | 32 MiB | 成品 U-Boot/idbloader，**不重编不改写** | `0x00000040`（通常不写） |
-| p1 `e11boot` | 65,536 | 32 MiB | 380 MiB | ext4：`Image`、`initrd.img`、`dtb/`、`boot.scr`、`fnEnv.txt` | 随合并镜像写 `0x00010000` |
+| p1 `e11boot` | 65,536 | 32 MiB | 380 MiB | ext4：`Image`、`uInitrd`、`dtb/`、`boot.scr`、`fnEnv.txt` | 随合并镜像写 `0x00010000` |
 | p2 `e11root` | 876,544 | 428 MiB | 10,304 MiB（10.06 GiB） | ext4：Ubuntu 24.04 rootfs + 内核模块 | 合并镜像内偏移 396 MiB |
 | p3 `e11data` | 21,981,184 | 10,733 MiB | 19,146 MiB（18.70 GiB） | ext4：首启格式化并挂载 `/data` | 不在镜像内，首启自动创建 |
 | 备份 GPT | 61,194,207 | 盘尾 16,896 B | 33 扇区 | 首启 `sgdisk -e` 重建 | — |
@@ -46,20 +46,20 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 
 - `e11-ubuntu-gpt.bin` → 写 `0x00000000`
 - `e11-ubuntu-from32mb.img.zst` → 解压后写 `0x00010000`（10,700 MiB：boot + rootfs）
-- `e11-boot.ext4.zst`（单独回滚/更新 boot 分区用）、`boot.scr`、`fnEnv.txt`、`initrd.img-6.18.70`、`image-manifest.txt`、`sha256sums.txt`
+- `e11-boot.ext4.zst`（单独回滚/更新 boot 分区用）、`boot.scr`、`fnEnv.txt`、`initrd.img-6.18.70`（原始 zstd cpio）、`uInitrd-6.18.70`（boot 分区实际使用的 legacy uImage）、`image-manifest.txt`、`sha256sums.txt`
 - `bootloader/cx3566z_boot_0x40_to_32mb.bin` → 仅原厂安卓机首次转换写 `0x00000040`（仓库与 Release 均提供）
 
 
 ### 1.3 发布版本下载（GitHub Release）
 
-首次发布（预发布，**未实机验证**）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.0>
+最新预发布（修复 v0.1.0 的 initrd 引导失败）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1>
 
-- 构建来源：tag `v0.1.0`（commit `9b8da4b`）→ [run 50817278065](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50817278065)，五 job（含 `release`）全绿；代码与 `e81974c` 相同。
-- **直接刷机**用：`e11-ubuntu-gpt.bin`、`e11-ubuntu-from32mb.img.zst`（解压为 `.img`）；单独更新/回滚 boot 再加 `e11-boot.ext4.zst`。
-- 原厂安卓机首次转换：再加 `cx3566z_boot_0x40_to_32mb.bin`（写 `0x00000040`；已随 Release 发布，18 个资产）。
-- 其余资产：`e11-kernel-6.18.70.tar.zst`、`ubuntu-rootfs.tar.zst`、`rk3566-e11.dtb`、`initrd.img-6.18.70`、`boot.cmd`、`boot.scr`、`fnEnv.txt`、`boot`/`rootfs`/镜像 manifest、`e11-ubuntu-v0.1.0-sha256sums.txt`（全部资产校验和）。
-- 下载命令：`gh release download v0.1.0 -R zaoanshijie/e11_ubuntu -D e11-v0.1.0`（或在浏览器 Release 页手动下载）。
-- 校验：`cd e11-v0.1.0 && sha256sum -c e11-ubuntu-v0.1.0-sha256sums.txt`（Windows 用 `certutil -hashfile <文件> SHA256` 对照）。
+- 构建来源：tag `v0.1.1`；**v0.1.0 请勿用于启动**：实机日志显示原版 U-Boot 2017.09 的 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`），v0.1.1 改为加载 mkimage 封装的 `uInitrd`。
+- **直接刷机**用：`e11-ubuntu-gpt.bin`、`e11-ubuntu-from32mb.img.zst`（解压为 `.img`）；只修复/更新 boot 分区用 `e11-boot.ext4.zst`（解压后写 `0x00010000`，380 MiB）。
+- 原厂安卓机首次转换：再加 `cx3566z_boot_0x40_to_32mb.bin`（写 `0x00000040`）。
+- 其余资产：`e11-kernel-6.18.70.tar.zst`、`ubuntu-rootfs.tar.zst`、`rk3566-e11.dtb`、`initrd.img-6.18.70`、`uInitrd-6.18.70`、`boot.cmd`、`boot.scr`、`fnEnv.txt`、`boot`/`rootfs`/镜像 manifest、`e11-ubuntu-v0.1.1-sha256sums.txt`（全部资产校验和）。
+- 下载命令：`gh release download v0.1.1 -R zaoanshijie/e11_ubuntu -D e11-v0.1.1`（或在浏览器 Release 页手动下载）。
+- 校验：`cd e11-v0.1.1 && sha256sum -c e11-ubuntu-v0.1.1-sha256sums.txt`（Windows 用 `certutil -hashfile <文件> SHA256` 对照）。
 - 刷入步骤见下文 §3.3 与 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §0（最短路径）/ §3–§9（完整流程）。**刷机前必须全盘备份；首启会格式化 p3 数据分区。**
 
 > 原厂安卓机首次转换还需把 Release 内的 `cx3566z_boot_0x40_to_32mb.bin` 写到 `0x00000040`；已有 fnOS 引导的机器不写引导区。完整三行地址、Loader/Maskrom 进入方法、备份与首启检查见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)。
@@ -129,7 +129,7 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 ## 4. 当前状态（2026-12-21）
 
-**M1 构建框架与刷机产物已由 GitHub Actions 验证（[run 50780302969](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50780302969)，commit `e81974c`，四 job 全绿，12 分 04 秒）：分区方案已对齐 fnOS GPT（p1/p2/p3），并新增完整刷机流程文档；推送 `v*` tag 自动发布 GitHub Release。**
+**实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布，待实机复测内核启动。**
 
 | 项 | 状态 |
 |---|---|
@@ -137,7 +137,9 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 | GitHub Actions 工作流（dtb → kernel → rootfs → image） | ✅ 全绿（run 50780302969） |
 | 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | ✅ 镜像/rootfs 构建验证；`/data` 初始化未实机运行 |
 | 构建产物 | ✅ `Image` 51,771,904 B / 1,444 模块；DTB 136,219 B；rootfs 228 包；`e11-ubuntu-gpt.bin` 17,408 B；合并镜像 10,700 MiB（zst 199 MB） |
-| 实机首次启动、网口 / 内屏 / 音频 / 按键 / WiFi / 摄像头 | ❌ 未实机验证（未连接、未写入设备） |
+| 实机首次上电（U-Boot 读取 boot.scr / Image / DTB） | ✅ 已到达 U-Boot（v0.1.0 日志） |
+| 内核启动（`booti` + uInitrd）与首启 `/data` 初始化 | 🟡 v0.1.1 已修复并构建；待实机复测 |
+| 网口 / 内屏 / 音频 / 按键 / WiFi / 摄像头 | ❌ 未实机验证 |
 | out-of-tree 驱动（`e11_panel`、`e11_backlight`、`acm8623`、88x2es、camera）重编 | ❌ 未开始（源码已纳入 `drivers/`；面板驱动需适配主线 DSI bridge 模型） |
 
 详细状态、产物校验和、CI 迭代记录与未验证项见 [`docs/02-工程状态.md`](docs/02-工程状态.md)。

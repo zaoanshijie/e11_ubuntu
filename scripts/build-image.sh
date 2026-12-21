@@ -128,6 +128,14 @@ cleanup
 trap - EXIT
 log "initramfs 大小: $(stat -c%s "$WORK/initrd.img") bytes"
 
+# 成品 U-Boot 2017.09 的 booti 不接受裸 initramfs（会报 Wrong Ramdisk Image Format），
+# 封装成 legacy uImage ramdisk：-C none 保留 Ubuntu 的 zstd cpio 原样，由内核自行解压
+# （旧 U-Boot 没有 zstd 解压能力，不能用 -C zstd/gzip 欺骗它）。
+mkimage -A arm64 -O linux -T ramdisk -C none -a 0 -e 0 -n "E11 initramfs ${KVER}" \
+    -d "$WORK/initrd.img" "$WORK/uInitrd" >/dev/null
+[ -s "$WORK/uInitrd" ] || die "uInitrd 生成失败"
+log "uInitrd 大小: $(stat -c%s "$WORK/uInitrd") bytes（legacy uImage ramdisk，-C none）"
+
 # ---- boot 分区内容 ----
 log "准备 boot 分区内容"
 BOOTDIR="$WORK/boot-root"
@@ -135,7 +143,7 @@ rm -rf "$BOOTDIR"
 mkdir -p "$BOOTDIR/dtb/rockchip"
 cp "$WORK/kernel/Image" "$BOOTDIR/Image"
 cp "$WORK/kernel/rk3566-e11.dtb" "$BOOTDIR/dtb/rockchip/rk3566-e11.dtb"
-cp "$WORK/initrd.img" "$BOOTDIR/initrd.img"
+cp "$WORK/uInitrd" "$BOOTDIR/uInitrd"
 cp "$ROOT/boot/fnEnv.txt" "$BOOTDIR/fnEnv.txt"
 sed "s/@ROOT_PARTUUID@/$PARTUUID_ROOT/g" "$ROOT/boot/boot.cmd.in" > "$WORK/boot.cmd"
 mkimage -C none -A arm -T script -d "$WORK/boot.cmd" "$BOOTDIR/boot.scr" >/dev/null
@@ -144,6 +152,7 @@ cp "$WORK/boot.cmd" "$OUT/boot.cmd"
 cp "$BOOTDIR/boot.scr" "$OUT/boot.scr"
 cp "$ROOT/boot/fnEnv.txt" "$OUT/fnEnv.txt"
 cp "$WORK/initrd.img" "$OUT/initrd.img-${KVER}"
+cp "$WORK/uInitrd" "$OUT/uInitrd-${KVER}"
 
 # ---- 生成 ext4 分区镜像（mke2fs -d，无需 loop）----
 log "生成 boot.ext4（${BOOT_MIB} MiB）"
@@ -219,7 +228,7 @@ sudo rm -rf "$ROOTFS"
     cd "$OUT"
     : > sha256sums.txt
     for f in e11-ubuntu-gpt.bin e11-boot.ext4.zst e11-ubuntu-from32mb.img.zst \
-             boot.cmd boot.scr fnEnv.txt "initrd.img-${KVER}" "e11-kernel-${KVER}.tar.zst"; do
+             boot.cmd boot.scr fnEnv.txt "initrd.img-${KVER}" "uInitrd-${KVER}" "e11-kernel-${KVER}.tar.zst"; do
         [ -f "$f" ] && sha256sum "$f" >> sha256sums.txt
     done
 )
