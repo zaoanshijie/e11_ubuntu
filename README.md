@@ -48,6 +48,18 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 - `e11-ubuntu-from32mb.img.zst` → 解压后写 `0x00010000`（10,700 MiB：boot + rootfs）
 - `e11-boot.ext4.zst`（单独回滚/更新 boot 分区用）、`boot.scr`、`fnEnv.txt`、`initrd.img-6.18.70`、`image-manifest.txt`、`sha256sums.txt`
 
+
+### 1.3 发布版本下载（GitHub Release）
+
+首次发布（预发布，**未实机验证**）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.0>
+
+- 构建来源：commit `e81974c` / [run 50780302969](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50780302969)（四 job 全绿）。
+- **直接刷机**用：`e11-ubuntu-gpt.bin`、`e11-ubuntu-from32mb.img.zst`（解压为 `.img`）；单独更新/回滚 boot 再加 `e11-boot.ext4.zst`。
+- 其余资产：`e11-kernel-6.18.70.tar.zst`、`ubuntu-rootfs.tar.zst`、`rk3566-e11.dtb`、`initrd.img-6.18.70`、`boot.cmd`、`boot.scr`、`fnEnv.txt`、`boot`/`rootfs`/镜像 manifest、`e11-ubuntu-v0.1.0-sha256sums.txt`（全部资产校验和）。
+- 下载命令：`gh release download v0.1.0 -R zaoanshijie/e11_ubuntu -D e11-v0.1.0`（或在浏览器 Release 页手动下载）。
+- 校验：`cd e11-v0.1.0 && sha256sum -c e11-ubuntu-v0.1.0-sha256sums.txt`（Windows 用 `certutil -hashfile <文件> SHA256` 对照）。
+- 刷入步骤见下文 §3.3 与 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §0（最短路径）/ §3–§9（完整流程）。**刷机前必须全盘备份；首启会格式化 p3 数据分区。**
+
 > 原厂安卓机首次转换还需把旧项目 `yuanyiHY/AIUniBOX-E11-fnos` 的 `cx3566z_boot_0x40_to_32mb.bin` 写到 `0x00000040`；已有 fnOS 引导的机器不写引导区。完整三行地址、Loader/Maskrom 进入方法、备份与首启检查见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)。
 
 ## 2. 仓库结构
@@ -114,7 +126,7 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 ## 4. 当前状态（2026-12-21）
 
-**M1 构建框架与刷机产物已由 GitHub Actions 验证（[run 50780302969](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50780302969)，commit `e81974c`，四 job 全绿，12 分 04 秒）：分区方案已对齐 fnOS GPT（p1/p2/p3），并新增完整刷机流程文档。**
+**M1 构建框架与刷机产物已由 GitHub Actions 验证（[run 50780302969](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50780302969)，commit `e81974c`，四 job 全绿，12 分 04 秒）：分区方案已对齐 fnOS GPT（p1/p2/p3），并新增完整刷机流程文档；推送 `v*` tag 自动发布 GitHub Release。**
 
 | 项 | 状态 |
 |---|---|

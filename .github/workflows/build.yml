@@ -3,6 +3,8 @@ name: build
 on:
   push:
     branches: [main]
+    tags:
+      - 'v*'
   pull_request:
   workflow_dispatch:
 
@@ -188,3 +190,64 @@ jobs:
             out/image-manifest.txt
             out/sha256sums.txt
           if-no-files-found: error
+
+  # tag v* 触发：汇总本次构建产物并发布 GitHub Release（预发布标记）
+  release:
+    name: 发布 GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [dtb, kernel, rootfs, image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下载本轮全部 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-download
+      - name: 整理发布资产并生成全量校验和
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="docs/release-notes/${TAG}.md"
+          test -f "$NOTES" || { echo "缺少发布说明: $NOTES" >&2; exit 1; }
+          mkdir -p release-assets
+          cp release-download/e11-image/e11-ubuntu-gpt.bin release-assets/
+          cp release-download/e11-image/e11-boot.ext4.zst release-assets/
+          cp release-download/e11-image/e11-ubuntu-from32mb.img.zst release-assets/
+          cp release-download/e11-image/boot.cmd release-assets/
+          cp release-download/e11-image/boot.scr release-assets/
+          cp release-download/e11-image/fnEnv.txt release-assets/
+          cp release-download/e11-image/image-manifest.txt release-assets/
+          cp release-download/e11-image/sha256sums.txt release-assets/
+          cp release-download/e11-image/initrd.img-* release-assets/
+          cp release-download/e11-kernel/e11-kernel-*.tar.zst release-assets/
+          cp release-download/e11-kernel/e11-kernel-*.sha256 release-assets/
+          cp release-download/e11-kernel/kernel-version.txt release-assets/
+          cp release-download/e11-kernel/rk3566-e11.dtb release-assets/
+          cp release-download/e11-kernel/e11-kernel.config release-assets/
+          cp release-download/e11-kernel/rk3566-e11.roundtrip.dts release-assets/
+          cp release-download/e11-rootfs/ubuntu-rootfs.tar.zst release-assets/
+          cp release-download/e11-rootfs/rootfs-manifest.txt release-assets/
+          # 用 image job 生成的校验和复核跨 artifact 复制的关键文件
+          (cd release-assets && sha256sum -c sha256sums.txt)
+          # 去掉重复的旧校验和文件，生成覆盖全部发布资产的总校验和
+          rm -f release-assets/sha256sums.txt
+          (cd release-assets && sha256sum * ) | sort -k2 > "e11-ubuntu-${TAG}-sha256sums.txt"
+          ls -lh release-assets
+          cat "e11-ubuntu-${TAG}-sha256sums.txt"
+      - name: 创建或更新 Release 并上传资产
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="docs/release-notes/${TAG}.md"
+          TITLE="$(head -n 1 "$NOTES" | sed 's/^# *//')"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* "e11-ubuntu-${TAG}-sha256sums.txt" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$NOTES" --prerelease
+          else
+            gh release create "$TAG" release-assets/* "e11-ubuntu-${TAG}-sha256sums.txt"               --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$NOTES" --prerelease --verify-tag
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
