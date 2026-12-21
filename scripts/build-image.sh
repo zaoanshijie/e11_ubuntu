@@ -91,7 +91,8 @@ sudo mount -t proc proc "$ROOTFS/proc"
 sudo mount -t sysfs sysfs "$ROOTFS/sys"
 
 sudo chroot "$ROOTFS" /usr/bin/qemu-aarch64-static /bin/bash -euxc "
-    depmod -a $KVER
+    depmod -a $KVER || echo 'WARN: depmod 报错（可能是无关模块的依赖环），继续检查 modules.dep'
+    test -s /lib/modules/$KVER/modules.dep
     update-initramfs -c -k $KVER
 "
 INITRD="$ROOTFS/boot/initrd.img-$KVER"

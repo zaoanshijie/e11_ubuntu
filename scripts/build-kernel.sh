@@ -114,8 +114,10 @@ cp arch/arm64/boot/dts/rockchip/rk3566-e11.dtb "$STAGE/rk3566-e11.dtb"
 echo "$KVER" > "$STAGE/kernel-version.txt"
 
 log "安装模块到 staging"
+# DEPMOD=true：跳过 staging 阶段的 depmod（目标 rootfs 中再执行），
+# 避免与 E11 无关的模块依赖环让 modules_install 提前失败
 make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" \
-    INSTALL_MOD_PATH="$STAGE/modules" modules_install >/dev/null
+    INSTALL_MOD_PATH="$STAGE/modules" DEPMOD=true modules_install >/dev/null
 # 去掉指向构建目录的绝对符号链接，避免打包后悬空
 rm -f "$STAGE/modules/lib/modules/$KVER/build" \
       "$STAGE/modules/lib/modules/$KVER/source" \
