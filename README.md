@@ -54,7 +54,7 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 
 最新预发布（修复 v0.1.0 的 initrd 引导失败）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1>
 
-- 构建来源：tag `v0.1.1`；**v0.1.0 请勿用于启动**：实机日志显示原版 U-Boot 2017.09 的 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`），v0.1.1 改为加载 mkimage 封装的 `uInitrd`。
+- 构建来源：tag `v0.1.1`（commit `68fe2465`）→ [run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601)，五 job（含 `release`）全绿，19 个资产；**v0.1.0 请勿用于启动**：实机日志显示原版 U-Boot 2017.09 的 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`），v0.1.1 改为加载 mkimage 封装的 `uInitrd`（31,951,333 B）。
 - **直接刷机**用：`e11-ubuntu-gpt.bin`、`e11-ubuntu-from32mb.img.zst`（解压为 `.img`）；只修复/更新 boot 分区用 `e11-boot.ext4.zst`（解压后写 `0x00010000`，380 MiB）。
 - 原厂安卓机首次转换：再加 `cx3566z_boot_0x40_to_32mb.bin`（写 `0x00000040`）。
 - 其余资产：`e11-kernel-6.18.70.tar.zst`、`ubuntu-rootfs.tar.zst`、`rk3566-e11.dtb`、`initrd.img-6.18.70`、`uInitrd-6.18.70`、`boot.cmd`、`boot.scr`、`fnEnv.txt`、`boot`/`rootfs`/镜像 manifest、`e11-ubuntu-v0.1.1-sha256sums.txt`（全部资产校验和）。
@@ -129,7 +129,7 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 ## 4. 当前状态（2026-12-21）
 
-**实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布，待实机复测内核启动。**
+**实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布（[run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601) 五 job 全绿，19 资产），待实机复测内核启动。**
 
 | 项 | 状态 |
 |---|---|
