@@ -87,13 +87,13 @@ bash scripts/build-image.sh           # GPT / boot / rootfs / 合并镜像
 
 ## 4. 当前状态（2026-12-21）
 
-**M1 构建框架已全流程跑通**：[run 50739336883](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50739336883)（commit `6ce7e46`）四个 job 全部成功，总耗时 9 分 22 秒（内核构建树缓存命中）。
+**M1 构建框架已全流程跑通**：[run 50741382428](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50741382428)（commit `8ed75ce`）四个 job 全部成功；首次全绿为 [run 50739336883](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50739336883)（commit `6ce7e46`，9 分 22 秒）。
 
 | 项 | 状态 |
 |---|---|
 | 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 回退） | ✅ 完成 |
-| GitHub Actions 工作流（dtb → kernel → rootfs → image） | ✅ 全绿（run 50739336883） |
-| 主线 6.18.70 内核 + `rk3566-e11.dtb` 编译 | ✅ `Image` 51,771,904 B，1,444 个模块，DTB 136,223 B |
+| GitHub Actions 工作流（dtb → kernel → rootfs → image） | ✅ 全绿（run 50741382428） |
+| 主线 6.18.70 内核 + `rk3566-e11.dtb` 编译 | ✅ `Image` 51,771,904 B，1,444 个模块，DTB 136,219 B |
 | Ubuntu 24.04.5 rootfs | ✅ 226 个包，`ubuntu-rootfs.tar.zst` 77 MB |
 | 镜像组装（GPT / boot.ext4 / 合并镜像 / initramfs 31.9 MB） | ✅ `e11-ubuntu-from32mb.img.zst` 199 MB |
 | 实机首次启动、网口 / 内屏 / 音频 / 按键 / WiFi / 摄像头 | ❌ 未实机验证（未连接、未写入设备） |
