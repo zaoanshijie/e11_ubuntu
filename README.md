@@ -114,13 +114,14 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 ## 4. 当前状态（2026-12-21）
 
-**M1 构建框架与刷机产物已由 GitHub Actions 验证；分区方案已对齐 fnOS GPT（p1/p2/p3）并新增完整刷机流程图文档。**
+**M1 构建框架与刷机产物已由 GitHub Actions 验证（[run 50780302969](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50780302969)，commit `e81974c`，四 job 全绿，12 分 04 秒）：分区方案已对齐 fnOS GPT（p1/p2/p3），并新增完整刷机流程文档。**
 
 | 项 | 状态 |
 |---|---|
 | 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 构建 / 验证回退 / 分区与刷机流程） | ✅ 完成 |
-| GitHub Actions 工作流（dtb → kernel → rootfs → image） | 待本轮 CI 结果回填（见 `docs/02-工程状态.md`） |
-| 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | 待本轮 CI 验证 |
+| GitHub Actions 工作流（dtb → kernel → rootfs → image） | ✅ 全绿（run 50780302969） |
+| 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | ✅ 镜像/rootfs 构建验证；`/data` 初始化未实机运行 |
+| 构建产物 | ✅ `Image` 51,771,904 B / 1,444 模块；DTB 136,219 B；rootfs 228 包；`e11-ubuntu-gpt.bin` 17,408 B；合并镜像 10,700 MiB（zst 199 MB） |
 | 实机首次启动、网口 / 内屏 / 音频 / 按键 / WiFi / 摄像头 | ❌ 未实机验证（未连接、未写入设备） |
 | out-of-tree 驱动（`e11_panel`、`e11_backlight`、`acm8623`、88x2es、camera）重编 | ❌ 未开始（源码已纳入 `drivers/`；面板驱动需适配主线 DSI bridge 模型） |
 
