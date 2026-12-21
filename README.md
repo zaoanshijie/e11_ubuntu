@@ -5,13 +5,14 @@
 **AIUniBOX E11（RK3566 / 2GB LPDDR4 / 32GB eMMC）主线 Linux 6.18 + Ubuntu 24.04 arm64 工程**
 
 本仓库把「主线 6.18 内核 + Ubuntu Base 24.04 rootfs」方案落成可自动构建、可产物校验、可刷机回退的工程框架：
-不改动设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`），只替换 **内核 Image + 设备树 DTB + Ubuntu rootfs**。
+不改动设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`），只替换 **GPT 分区表 + 内核 Image + 设备树 DTB + Ubuntu rootfs**。
 
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)（DTS 校验 → 内核/模块 → rootfs → 镜像组装）
 - 文档入口：[`docs/00-索引.md`](docs/00-索引.md)；当前状态：[`docs/02-工程状态.md`](docs/02-工程状态.md)
+- **完整刷机流程**：[`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
 
-> **验证边界**：本仓库目前是**构建框架 + 待实机验证方案**。主线 6.18 内核与 DTB 可在 GitHub Actions 上编译；Ubuntu rootfs 由官方 Ubuntu Base 24.04.5 arm64 生成；**尚未在 E11 实机上启动验证**，所有硬件驱动行为以实机为准。刷机前请先做全盘备份（见 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
+> **验证边界**：本仓库目前是**构建框架 + 待实机验证方案**。主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建；**尚未在 E11 实机上启动验证**，所有硬件驱动行为以实机为准。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
 ---
 
@@ -21,22 +22,33 @@
 成品 U-Boot（不改，0x40 起 32 MiB）
    └─ boot.scr (mkimage) 加载 boot 分区（ext4, 380 MiB）：
         Image（主线 6.18.70）+ initrd.img + dtb/rockchip/rk3566-e11.dtb
-        booti → root=PARTUUID=… rw console=ttyS2,1500000 cma=256M fbcon=rotate:3
+        booti → root=PARTUUID=0e110002-0000-4000-8000-e11b00700002 rw console=ttyS2,1500000 cma=256M fbcon=rotate:3
              └─ p2 rootfs（ext4）：Ubuntu Base 24.04.5 arm64 + 基础软件包
+                  └─ 首启 e11-data-init：修复备份 GPT + 格式化 p3 → 挂载 /data（ext4）
 ```
 
-| 分区 | 起始 | 大小 | 内容 | 刷写地址（RKDevTool 扇区） |
-|---|---|---:|---|---|
-| GPT | LBA 0 | 17,408 B（主 GPT） | `e11-ubuntu-gpt.bin` | `0x00000000` |
-| p1 `e11boot` | LBA 65,536（32 MiB） | 380 MiB | ext4：`Image`、`initrd.img`、`dtb/`、`boot.scr`、`fnEnv.txt` | 随合并镜像 `0x00010000` 起 |
-| p2 `e11root` | LBA 876,544（428 MiB） | 3072 MiB（默认） | ext4：Ubuntu 24.04 rootfs + 内核模块 | 随合并镜像 |
-| 引导区 | LBA 64（32 KiB） | 32 MiB | **保持原样，不改不刷** | — |
+### 1.1 分区布局（与飞牛 fnOS 同一套 GPT 骨架）
 
-产物（GitHub Actions `e11-image` artifact）：
+GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 GiB），差别只在内容与固定 UUID：
 
-- `e11-ubuntu-gpt.bin` → `0x00000000`
-- `e11-ubuntu-from32mb.img.zst` → `0x00010000`（解压后从 32 MiB 起覆盖 boot + rootfs）
-- `e11-boot.ext4.zst`（单独回滚 boot 分区用）、`boot.scr`、`fnEnv.txt`、`sha256sums.txt`
+| 分区 | 起始 LBA | eMMC 偏移 | 大小 | 文件系统 / 内容 | 刷写地址（RKDevTool 扇区） |
+|---|---:|---:|---:|---|---|
+| 主 GPT | 0 | 0 | 17,408 B（34 扇区） | `e11-ubuntu-gpt.bin` | `0x00000000` |
+| 引导区 | 64 | 32 KiB | 32 MiB | 成品 U-Boot/idbloader，**不重编不改写** | `0x00000040`（通常不写） |
+| p1 `e11boot` | 65,536 | 32 MiB | 380 MiB | ext4：`Image`、`initrd.img`、`dtb/`、`boot.scr`、`fnEnv.txt` | 随合并镜像写 `0x00010000` |
+| p2 `e11root` | 876,544 | 428 MiB | 10,304 MiB（10.06 GiB） | ext4：Ubuntu 24.04 rootfs + 内核模块 | 合并镜像内偏移 396 MiB |
+| p3 `e11data` | 21,981,184 | 10,733 MiB | 19,146 MiB（18.70 GiB） | ext4：首启格式化并挂载 `/data` | 不在镜像内，首启自动创建 |
+| 备份 GPT | 61,194,207 | 盘尾 16,896 B | 33 扇区 | 首启 `sgdisk -e` 重建 | — |
+
+固定标识：Disk GUID `0e110000-0000-4000-8000-e11b00700000`；p1/p2/p3 PARTUUID `…700001`/`…700002`/`…700003`。详细对照、扇区计算与 `ROOT_MIB`/`TOTAL_SECTORS` 参数见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §1。
+
+### 1.2 刷机产物（GitHub Actions `e11-image` artifact）
+
+- `e11-ubuntu-gpt.bin` → 写 `0x00000000`
+- `e11-ubuntu-from32mb.img.zst` → 解压后写 `0x00010000`（10,700 MiB：boot + rootfs）
+- `e11-boot.ext4.zst`（单独回滚/更新 boot 分区用）、`boot.scr`、`fnEnv.txt`、`initrd.img-6.18.70`、`image-manifest.txt`、`sha256sums.txt`
+
+> 原厂安卓机首次转换还需把旧项目 `yuanyiHY/AIUniBOX-E11-fnos` 的 `cx3566z_boot_0x40_to_32mb.bin` 写到 `0x00000040`；已有 fnOS 引导的机器不写引导区。完整三行地址、Loader/Maskrom 进入方法、备份与首启检查见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)。
 
 ## 2. 仓库结构
 
@@ -48,11 +60,11 @@ boot/boot.cmd.in, fnEnv.txt   U-Boot 启动脚本模板与环境变量
 scripts/
   build-kernel.sh             取源码 → 打 DTS/配置 → 编 Image/DTB/modules → 打包
   build-rootfs.sh             Ubuntu Base 24.04.5 → chroot 装包 → rootfs tar.zst
-  build-image.sh              注入模块/initramfs → boot.ext4 / rootfs.ext4 / GPT / 合并镜像
-rootfs/setup-rootfs.sh        chroot 内安装与系统配置（账号、SSH、网络、串口控制台）
-rootfs/overlay/               覆盖进 rootfs 的文件（fstab 等）
+  build-image.sh              注入模块/initramfs/数据分区初始化 → boot.ext4 / rootfs.ext4 / 三区 GPT / 合并镜像
+rootfs/setup-rootfs.sh        chroot 内安装与系统配置（账号、SSH、网络、串口控制台、e11-data-init 使能）
+rootfs/overlay/               覆盖进 rootfs 的文件（fstab、e11-data-init 脚本与 systemd 服务）
 drivers/                      旧仓库实测驱动源码：panel / audio / camera / wifi 说明
-docs/                         工程说明、状态、实施细则、移植指南、硬件基线、验证回退
+docs/                         工程说明、状态、实施细则、移植指南、硬件基线、构建产物、验证回退、分区与刷机流程
 THIRD-PARTY-NOTICES.md        上游来源与许可证说明
 ```
 
@@ -67,7 +79,7 @@ THIRD-PARTY-NOTICES.md        上游来源与许可证说明
 | `e11-dtb` | `rk3566-e11.dtb`、反编译校验文件、最终 `.config` |
 | `e11-kernel` | `e11-kernel-6.18.70.tar.zst`（Image、DTB、System.map、config、modules） |
 | `e11-rootfs` | `ubuntu-rootfs.tar.zst`、`rootfs-manifest.txt` |
-| `e11-image` | GPT、boot 镜像、合并镜像、启动脚本、校验和 |
+| `e11-image` | GPT、boot 镜像、合并镜像、启动脚本、manifest、校验和（**刷机用**） |
 
 ### 3.2 本地复现（Ubuntu 24.04 x86_64 + sudo）
 
@@ -80,22 +92,35 @@ sudo apt-get install -y build-essential flex bison bc libssl-dev libelf-dev \
 bash scripts/build-kernel.sh dtb      # 先快速校验 DTS
 bash scripts/build-kernel.sh full     # 内核 + 模块
 bash scripts/build-rootfs.sh          # Ubuntu rootfs
-bash scripts/build-image.sh           # GPT / boot / rootfs / 合并镜像
+bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜像
 ```
 
 产物统一在 `out/`。详见 [`docs/06-构建与产物.md`](docs/06-构建与产物.md)。
 
+### 3.3 刷机流程（速览，完整版见 `docs/08-分区与刷机流程.md`）
+
+1. **备份**：在现有系统内 `dd if=/dev/mmcblk0 | gzip > 外接盘/e11-emmc-full.img.gz`，校验 `gzip -t` 与 SHA256（不要用 RKDevTool 读超过 32 MiB）。
+2. **校验产物**：`sha256sum -c sha256sums.txt`；解压 `e11-ubuntu-from32mb.img.zst`（Windows 用 7-Zip 24.09+ 或 `zstd -d`）。
+3. **进 Loader**：断电 → 按住「电源 + 音量+」→ 插 Type-C 到电脑 → 插 12V → 5 秒后松手，RKDevTool 显示「发现一个 LOADER 设备」。
+4. **写入**（每行勾「强制按地址写」，`Loader` 行不勾）：
+
+   | 存储 | 地址 | 文件 |
+   |---|---|---|
+   | EMMC | `0x00000000` | `e11-ubuntu-gpt.bin` |
+   | EMMC | `0x00000040` | `cx3566z_boot_0x40_to_32mb.bin`（**仅原厂安卓机**；已有 fnOS 引导时跳过） |
+   | EMMC | `0x00010000` | `e11-ubuntu-from32mb.img`（解压后 10,700 MiB） |
+
+5. **首启**：拔 Type-C，接 HDMI/网线/12V；串口 `ttyS2 1500000 8N1`；等待启动后 `e11` / `e11` 登录并立即 `passwd` 改密；核对 `uname -r`、`lsblk`、`df -h / /data`、`ip -br addr`。
+
 ## 4. 当前状态（2026-12-21）
 
-**M1 构建框架已全流程跑通**：[run 50741382428](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50741382428)（commit `8ed75ce`）四个 job 全部成功；首次全绿为 [run 50739336883](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50739336883)（commit `6ce7e46`，9 分 22 秒）。
+**M1 构建框架与刷机产物已由 GitHub Actions 验证；分区方案已对齐 fnOS GPT（p1/p2/p3）并新增完整刷机流程图文档。**
 
 | 项 | 状态 |
 |---|---|
-| 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 回退） | ✅ 完成 |
-| GitHub Actions 工作流（dtb → kernel → rootfs → image） | ✅ 全绿（run 50741382428） |
-| 主线 6.18.70 内核 + `rk3566-e11.dtb` 编译 | ✅ `Image` 51,771,904 B，1,444 个模块，DTB 136,219 B |
-| Ubuntu 24.04.5 rootfs | ✅ 226 个包，`ubuntu-rootfs.tar.zst` 77 MB |
-| 镜像组装（GPT / boot.ext4 / 合并镜像 / initramfs 31.9 MB） | ✅ `e11-ubuntu-from32mb.img.zst` 199 MB |
+| 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 构建 / 验证回退 / 分区与刷机流程） | ✅ 完成 |
+| GitHub Actions 工作流（dtb → kernel → rootfs → image） | 待本轮 CI 结果回填（见 `docs/02-工程状态.md`） |
+| 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | 待本轮 CI 验证 |
 | 实机首次启动、网口 / 内屏 / 音频 / 按键 / WiFi / 摄像头 | ❌ 未实机验证（未连接、未写入设备） |
 | out-of-tree 驱动（`e11_panel`、`e11_backlight`、`acm8623`、88x2es、camera）重编 | ❌ 未开始（源码已纳入 `drivers/`；面板驱动需适配主线 DSI bridge 模型） |
 
@@ -103,16 +128,17 @@ bash scripts/build-image.sh           # GPT / boot / rootfs / 合并镜像
 
 ## 5. 与既有仓库的关系
 
-本仓库专注于「主线 6.18 + Ubuntu」一条路线，硬件事实、原厂 DTB 提取结果与驱动来源均来自既有 E11 fnOS 工程记录（`AIUniBOX-E11-fnos`）：
+本仓库专注于「主线 6.18 + Ubuntu」一条路线，硬件事实、原厂 DTB 提取结果与驱动来源均来自既有 E11 fnOS 工程记录（旧仓库 `yuanyiHY/AIUniBOX-E11-fnos`）：
 
-- 启动链与刷机地址：旧项目 `启动流程与刷机文件对照.md`
+- 启动链、刷机地址与 fnOS GPT 分区几何：旧项目 `启动流程与刷机文件对照.md`、`重装操作指南.md`、`存储空间与eMMC分区.md`
 - 内屏时序与初始化序列：旧项目 `内屏点亮终局.md`（375 字节序列已固化在 `dts/rk3566-e11.dts`）
 - 音频 / 按键 / WiFi 实测：旧项目 `音频WiFi摄像头调查报告-2026-12-05.md`、`CAMERA.md`
 - 驱动源码：`drivers/panel`、`drivers/audio`、`drivers/camera` 来自旧仓库 `firmware/`
 
 ## 6. 安全与免责声明
 
-- 刷机有变砖风险；**必须先全盘备份**，且不要用 RKDevTool 读取超过 32 MiB 的区域作为备份（见 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
+- 刷机有变砖风险；**必须先全盘备份**，且不要用 RKDevTool 读取超过 32 MiB 的区域作为备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3、§10）。
+- 首次启动会格式化 p3 数据分区（从 fnOS 迁移时 `p3` 的原数据会被清空）；刷机前务必备份并单独导出用户数据。
 - 公开镜像内置实验室默认账号 `e11`，初始口令 `e11`；**首次登录后必须立即修改**，不要直接暴露到公网。
-- 仓库不包含任何真实设备备份、序列号、密钥、用户数据或现场网络地址。
+- 仓库不包含任何真实设备备份、fnOS 镜像、序列号、密钥、用户数据或现场网络地址。
 - 内核、DTS 与部分驱动来自第三方，许可证见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。

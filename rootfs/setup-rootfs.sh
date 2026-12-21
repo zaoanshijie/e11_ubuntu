@@ -13,7 +13,7 @@ apt-get update
 echo "[setup-rootfs] install packages"
 apt-get install -y --no-install-recommends \
     systemd systemd-sysv udev systemd-resolved dbus kmod \
-    initramfs-tools e2fsprogs \
+    initramfs-tools e2fsprogs gdisk \
     network-manager iproute2 iputils-ping iw rfkill ethtool \
     openssh-server sudo ca-certificates curl wget \
     locales tzdata \
@@ -61,6 +61,7 @@ systemctl enable ssh.service
 systemctl enable NetworkManager.service
 systemctl enable systemd-resolved.service
 systemctl enable serial-getty@ttyS2.service
+systemctl enable e11-data-init.service
 
 echo "[setup-rootfs] apt cleanup"
 apt-get clean

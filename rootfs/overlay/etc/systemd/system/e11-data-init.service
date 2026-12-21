@@ -1,0 +1,11 @@
+[Unit]
+Description=AIUniBOX E11 data partition init (/data, GPT p3 e11data)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/e11-data-init.sh
+
+[Install]
+WantedBy=multi-user.target
