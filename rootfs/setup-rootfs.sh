@@ -12,7 +12,7 @@ apt-get update
 
 echo "[setup-rootfs] install packages"
 apt-get install -y --no-install-recommends \
-    systemd systemd-sysv systemd-udev systemd-resolved dbus kmod \
+    systemd systemd-sysv udev systemd-resolved dbus kmod \
     initramfs-tools e2fsprogs \
     network-manager iproute2 iputils-ping iw rfkill ethtool \
     openssh-server sudo ca-certificates curl wget \
