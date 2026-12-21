@@ -53,7 +53,7 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 
 首次发布（预发布，**未实机验证**）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.0>
 
-- 构建来源：commit `e81974c` / [run 50780302969](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50780302969)（四 job 全绿）。
+- 构建来源：tag `v0.1.0`（commit `9b8da4b`）→ [run 50817278065](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50817278065)，五 job（含 `release`）全绿；代码与 `e81974c` 相同。
 - **直接刷机**用：`e11-ubuntu-gpt.bin`、`e11-ubuntu-from32mb.img.zst`（解压为 `.img`）；单独更新/回滚 boot 再加 `e11-boot.ext4.zst`。
 - 其余资产：`e11-kernel-6.18.70.tar.zst`、`ubuntu-rootfs.tar.zst`、`rk3566-e11.dtb`、`initrd.img-6.18.70`、`boot.cmd`、`boot.scr`、`fnEnv.txt`、`boot`/`rootfs`/镜像 manifest、`e11-ubuntu-v0.1.0-sha256sums.txt`（全部资产校验和）。
 - 下载命令：`gh release download v0.1.0 -R zaoanshijie/e11_ubuntu -D e11-v0.1.0`（或在浏览器 Release 页手动下载）。
