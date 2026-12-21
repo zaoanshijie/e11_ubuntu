@@ -39,6 +39,9 @@ locale-gen en_US.UTF-8
 update-locale LANG=en_US.UTF-8
 
 echo "[setup-rootfs] users"
+for g in sudo audio video input plugdev netdev; do
+    getent group "$g" >/dev/null 2>&1 || groupadd --system "$g"
+done
 if ! id -u e11 >/dev/null 2>&1; then
     useradd -m -s /bin/bash -G sudo,audio,video,input,plugdev,netdev e11
 fi
