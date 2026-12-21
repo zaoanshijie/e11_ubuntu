@@ -1,0 +1,2 @@
+fdtfile=rk3566-e11.dtb
+extraargs=

@@ -1,0 +1,21 @@
+&{/i2s@fe410000} { pinctrl-0=<0x67 0x69 0x6f>; };
+&{/pdm@fe440000} {
+ status="okay";
+ pinctrl-0=<0x77 0x78 0x7a 0x7b>;
+ rockchip,path-map=<1 2 3 0>;
+ phandle=<0x601>;
+};
+&{/spi@fe640000} {
+ status="okay";
+ pinctrl-0=<0x8b 0x8d>;
+ motor@0 { compatible="tmi,tmi8150b"; reg=<0>; spi-max-frequency=<12000000>; spi-lsb-first; };
+};
+/ {
+ e11-dmic { compatible="dmic-codec"; #sound-dai-cells=<0>; num-channels=<4>; phandle=<0x602>; };
+ e11-microphones {
+  compatible="simple-audio-card";
+  simple-audio-card,name="E11PDM";
+  simple-audio-card,cpu { sound-dai=<0x601>; };
+  simple-audio-card,codec { sound-dai=<0x602>; };
+ };
+};

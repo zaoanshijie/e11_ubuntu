@@ -1,0 +1,183 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  KERNEL_REF: 0c57f6dbefdd68d9fcef7ef2818e335d24b2fd99
+
+jobs:
+  # 快速 DTS 校验：失败时约 3 分钟出结果，便于迭代设备树
+  dtb:
+    name: DTS / DTB 校验
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装宿主依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential flex bison bc libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler gcc-aarch64-linux-gnu ca-certificates curl
+      - name: 缓存上游内核源码包
+        uses: actions/cache@v4
+        with:
+          path: .work/kernel/linux-6.18.y-*.tar.gz
+          key: linux-src-${{ env.KERNEL_REF }}
+      - name: 编译 rk3566-e11.dtb
+        run: bash scripts/build-kernel.sh dtb
+      - name: 校验 DTB
+        run: |
+          test -s out/rk3566-e11.dtb
+          fdtget out/rk3566-e11.dtb / model
+          dtc -I dtb -O dts -o /dev/null out/rk3566-e11.dtb
+          echo "dtb size: $(stat -c%s out/rk3566-e11.dtb) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e11-dtb
+          path: |
+            out/rk3566-e11.dtb
+            out/rk3566-e11.roundtrip.dts
+            out/e11-kernel.config
+          if-no-files-found: error
+
+  # 主线 6.18 内核 Image + modules
+  kernel:
+    name: 主线 6.18 内核编译
+    runs-on: ubuntu-24.04
+    needs: dtb
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential flex bison bc libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler gcc-aarch64-linux-gnu kmod xz-utils lz4 zstd \
+            cpio rsync ca-certificates curl
+      - name: 缓存上游内核源码包
+        uses: actions/cache@v4
+        with:
+          path: .work/kernel/linux-6.18.y-*.tar.gz
+          key: linux-src-${{ env.KERNEL_REF }}
+      - name: 编译 Image、DTB 与模块
+        run: bash scripts/build-kernel.sh full
+      - name: 记录产物摘要
+        run: |
+          cat out/kernel-version.txt
+          ls -lh out/
+          cat out/e11-kernel-*.sha256
+          {
+            echo "### 内核构建结果"
+            echo ""
+            echo "- 内核版本: $(cat out/kernel-version.txt)"
+            echo "- KERNEL_REF: \`${KERNEL_REF}\`"
+            echo "- 产物:"
+            echo ""
+            echo '```'
+            ls -lh out/e11-kernel-*.tar.zst out/rk3566-e11.dtb out/e11-kernel.config
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e11-kernel
+          path: |
+            out/e11-kernel-*.tar.zst
+            out/e11-kernel-*.sha256
+            out/kernel-version.txt
+            out/rk3566-e11.dtb
+            out/e11-kernel.config
+            out/rk3566-e11.roundtrip.dts
+          if-no-files-found: error
+
+  # Ubuntu Base 24.04 arm64 rootfs（用户态 + 基础服务）
+  rootfs:
+    name: Ubuntu 24.04 rootfs 构建
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 chroot/qemu 依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-user-static binfmt-support zstd xz-utils ca-certificates curl \
+            e2fsprogs util-linux coreutils
+      - name: 构建 rootfs
+        run: bash scripts/build-rootfs.sh
+      - name: 产物摘要
+        run: |
+          ls -lh out/ubuntu-rootfs.tar.zst
+          head -12 out/rootfs-manifest.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e11-rootfs
+          path: |
+            out/ubuntu-rootfs.tar.zst
+            out/rootfs-manifest.txt
+          if-no-files-found: error
+
+  # 组装可刷写镜像：GPT + boot.ext4 + rootfs.ext4 + 合并镜像
+  image:
+    name: 镜像组装（GPT / boot / rootfs）
+    runs-on: ubuntu-24.04
+    needs: [kernel, rootfs]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装镜像工具
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-user-static binfmt-support gdisk e2fsprogs u-boot-tools \
+            zstd xz-utils util-linux coreutils ca-certificates curl
+      - uses: actions/download-artifact@v4
+        with:
+          name: e11-kernel
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: e11-rootfs
+          path: out
+      - name: 组装镜像
+        run: bash scripts/build-image.sh
+      - name: 产物摘要
+        run: |
+          cat out/image-manifest.txt
+          cat out/sha256sums.txt
+          {
+            echo "### 镜像产物"
+            echo ""
+            echo '```'
+            cat out/image-manifest.txt
+            echo ""
+            cat out/sha256sums.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e11-image
+          path: |
+            out/e11-ubuntu-gpt.bin
+            out/e11-boot.ext4.zst
+            out/e11-ubuntu-from32mb.img.zst
+            out/boot.cmd
+            out/boot.scr
+            out/fnEnv.txt
+            out/initrd.img-*
+            out/image-manifest.txt
+            out/sha256sums.txt
+          if-no-files-found: error

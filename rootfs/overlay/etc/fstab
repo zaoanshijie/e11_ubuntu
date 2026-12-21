@@ -1,0 +1,1 @@
+LABEL=e11root / ext4 defaults,noatime,errors=remount-ro 0 1

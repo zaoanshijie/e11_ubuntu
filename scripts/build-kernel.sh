@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# 构建 E11 主线 6.18 内核与 DTB。
+#
+# 用法:
+#   scripts/build-kernel.sh dtb    # 仅校验/编译 rk3566-e11.dtb（快，用于 DTS 迭代）
+#   scripts/build-kernel.sh full   # 编译 Image + DTB + modules，并打包 out/e11-kernel-<ver>.tar.zst
+#
+# 环境变量:
+#   KERNEL_REF   ophub/linux-6.18.y 的 commit（默认固定到已验证的 6.18.70 提交）
+#   KERNEL_SRC   已有源码树路径（可选；设置后跳过下载/解压，仍会复制 DTS 与合并配置）
+#   OUT          输出目录（默认 <repo>/out）
+#   WORK         工作目录（默认 <repo>/.work/kernel）
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODE="${1:-full}"
+KERNEL_REPO="${KERNEL_REPO:-https://github.com/ophub/linux-6.18.y.git}"
+KERNEL_REF="${KERNEL_REF:-0c57f6dbefdd68d9fcef7ef2818e335d24b2fd99}"
+OUT="${OUT:-$ROOT/out}"
+WORK="${WORK:-$ROOT/.work/kernel}"
+
+export ARCH=arm64
+export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
+
+log() { echo "[build-kernel] $*"; }
+die() { echo "[build-kernel] ERROR: $*" >&2; exit 1; }
+
+command -v "${CROSS_COMPILE}gcc" >/dev/null || die "缺少交叉编译器 ${CROSS_COMPILE}gcc（Debian/Ubuntu: gcc-aarch64-linux-gnu）"
+command -v dtc >/dev/null || die "缺少 dtc（device-tree-compiler）"
+
+mkdir -p "$OUT" "$WORK"
+
+TARBALL="$WORK/linux-6.18.y-$KERNEL_REF.tar.gz"
+if [ -n "${KERNEL_SRC:-}" ]; then
+    SRC="$KERNEL_SRC"
+    [ -f "$SRC/Makefile" ] || die "KERNEL_SRC=$SRC 不是内核源码树"
+else
+    SRC="$WORK/src"
+    if [ ! -s "$TARBALL" ]; then
+        log "下载 ophub/linux-6.18.y @ $KERNEL_REF"
+        rm -f "$TARBALL"
+        if ! curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 \
+            -o "$TARBALL.part" \
+            "https://github.com/ophub/linux-6.18.y/archive/${KERNEL_REF}.tar.gz"; then
+            log "archive 下载失败，回退到 git clone"
+            rm -rf "$SRC" "$TARBALL.part"
+            git clone --depth 1 "$KERNEL_REPO" "$SRC"
+        else
+            mv "$TARBALL.part" "$TARBALL"
+        fi
+    fi
+    if [ ! -f "$SRC/Makefile" ]; then
+        log "解压内核源码到 $SRC"
+        rm -rf "$SRC" "$WORK/extract"
+        mkdir -p "$WORK/extract"
+        tar -xzf "$TARBALL" -C "$WORK/extract" --strip-components=1
+        mv "$WORK/extract" "$SRC"
+    fi
+fi
+
+cd "$SRC"
+KVER="$(make -s ARCH=arm64 kernelversion)"
+log "内核源码树: $SRC"
+log "内核版本: $KVER（$(head -4 Makefile | tr '\n' ' ')）"
+[ "$KVER" = "6.18.70" ] || log "注意: 内核版本不是已验证的 6.18.70，模块与文档需同步更新"
+
+# ---- 1. 放入 E11 DTS 并注册到 rockchip Makefile ----
+cp "$ROOT/dts/rk3566-e11.dts" arch/arm64/boot/dts/rockchip/rk3566-e11.dts
+if ! grep -q "rk3566-e11.dtb" arch/arm64/boot/dts/rockchip/Makefile; then
+    sed -i '/rk3566-cx3566-z\.dtb/a dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-e11.dtb' \
+        arch/arm64/boot/dts/rockchip/Makefile
+fi
+grep -n "rk3566-e11" arch/arm64/boot/dts/rockchip/Makefile
+
+# ---- 2. arm64 defconfig + E11 配置片段 ----
+log "生成 .config（arm64 defconfig + configs/e11.config）"
+make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" defconfig >/dev/null
+scripts/kconfig/merge_config.sh -m .config "$ROOT/configs/e11.config" >/dev/null
+make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" olddefconfig >/dev/null
+
+grep -q '^CONFIG_CMA_SIZE_MBYTES=256$' .config || die "CONFIG_CMA_SIZE_MBYTES=256 未生效"
+grep -q '^CONFIG_MAXIO_PHY=y$' .config || log "警告: CONFIG_MAXIO_PHY 未生效（检查 gmac PHY 配置）"
+cp .config "$OUT/e11-kernel.config"
+
+# ---- 3. 编译 DTB ----
+log "编译 rk3566-e11.dtb"
+make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" rockchip/rk3566-e11.dtb
+cp arch/arm64/boot/dts/rockchip/rk3566-e11.dtb "$OUT/rk3566-e11.dtb"
+dtc -I dtb -O dts -o "$OUT/rk3566-e11.roundtrip.dts" "$OUT/rk3566-e11.dtb" \
+    2> "$OUT/dtc-warnings.txt" || die "DTB 反编译失败"
+if [ -s "$OUT/dtc-warnings.txt" ]; then
+    log "dtc 反编译告警:"
+    cat "$OUT/dtc-warnings.txt"
+fi
+log "DTB 校验通过: $(stat -c%s "$OUT/rk3566-e11.dtb") bytes"
+
+if [ "$MODE" = "dtb" ]; then
+    echo "$KVER" > "$OUT/kernel-version.txt"
+    log "dtb-only 模式完成"
+    exit 0
+fi
+
+# ---- 4. 编译 Image + modules ----
+log "编译 Image 与 modules（-j$(nproc)）"
+make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" Image modules
+
+STAGE="$OUT/e11-kernel/$KVER"
+rm -rf "$OUT/e11-kernel"
+mkdir -p "$STAGE/modules"
+cp arch/arm64/boot/Image "$STAGE/Image"
+cp System.map "$STAGE/System.map"
+cp .config "$STAGE/config"
+cp arch/arm64/boot/dts/rockchip/rk3566-e11.dtb "$STAGE/rk3566-e11.dtb"
+echo "$KVER" > "$STAGE/kernel-version.txt"
+
+log "安装模块到 staging"
+make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" \
+    INSTALL_MOD_PATH="$STAGE/modules" modules_install >/dev/null
+# 去掉指向构建目录的绝对符号链接，避免打包后悬空
+rm -f "$STAGE/modules/lib/modules/$KVER/build" \
+      "$STAGE/modules/lib/modules/$KVER/source" \
+      "$STAGE/modules/lib/modules/$KVER"/modules.*.bin 2>/dev/null || true
+(cd "$STAGE" && find . -type l -name '*.ko' -delete)
+
+log "打包 out/e11-kernel-$KVER.tar.zst"
+tar --sort=name --owner=0 --group=0 --numeric-owner \
+    --use-compress-program="zstd -T0 -3" \
+    -cf "$OUT/e11-kernel-$KVER.tar.zst" -C "$STAGE" .
+echo "$KVER" > "$OUT/kernel-version.txt"
+(
+    cd "$OUT"
+    sha256sum "e11-kernel-$KVER.tar.zst" "rk3566-e11.dtb" "rk3566-e11.roundtrip.dts" \
+        > "e11-kernel-$KVER.sha256"
+)
+log "完成: Image=$(stat -c%s "$STAGE/Image") bytes, modules=$(find "$STAGE/modules" -name '*.ko' | wc -l) 个"
+log "产物: $OUT/e11-kernel-$KVER.tar.zst"

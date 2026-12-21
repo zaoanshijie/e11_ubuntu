@@ -1,0 +1,25 @@
+# E11 Ubuntu build outputs
+out/
+.work/
+.cache/
+
+# Kernel / module build leftovers (should never be committed)
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+*.dtb
+*.dtbo
+*.img
+*.zst
+*.tar.zst
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+__pycache__/
+*.pyc
