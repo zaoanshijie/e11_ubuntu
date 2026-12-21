@@ -1172,7 +1172,7 @@
 	status = "okay";
 	clock-frequency = <100000>;
 
-	acm8623: acm8623@0c {
+	acm8623: acm8623@c {
 		compatible = "acme,acm8623";
 		reg = <0x0c>;
 		pwdn-gpios = <&gpio0 RK_PC1 GPIO_ACTIVE_HIGH>;

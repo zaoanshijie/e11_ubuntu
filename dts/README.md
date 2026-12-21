@@ -10,7 +10,7 @@
 3. 追加 `AIUniBOX E11 additions` 区块：
    - `/adc-keys`（SARADC ch0 三键：音量+ 115/1750 µV、音量− 114/297500 µV、麦克风 248/980000 µV）；
    - `/sound`（`simple-audio-card`，I2S1 主，ACM8623 codec）；
-   - `&i2c3` + `acm8623@0c`（`pwdn-gpios = GPIO0_PC1`、`power-gpios = GPIO0_PC7`）；
+   - `&i2c3` + `acm8623@c`（`pwdn-gpios = GPIO0_PC1`、`power-gpios = GPIO0_PC7`）；
    - `&pwm4`、`&dsi_dphy0`、`&dsi0` 启用；
    - `panel@0`（720×1280，4 lane，`dsi,flags = 0x0a03`，375 字节 `panel-init-sequence` 取自原厂 DTB，`reset-gpios = GPIO0_PA6` 低有效，含 `display-timings`）；
    - `&vp1` → DSI 端点；`&pinctrl` 增加 `lcd_rst`。
