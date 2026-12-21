@@ -73,8 +73,11 @@ fi
 [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || die "未注册 qemu-aarch64 binfmt"
 
 log "注入内核模块并生成 initramfs（chroot + qemu）"
-sudo cp -a "$WORK/kernel/modules/lib/modules/$KVER" "$ROOTFS/lib/modules/"
+sudo mkdir -p "$ROOTFS/lib/modules" "$ROOTFS/boot"
+sudo rm -rf "$ROOTFS/lib/modules/$KVER"
+sudo cp -a "$WORK/kernel/modules/lib/modules/$KVER" "$ROOTFS/lib/modules/$KVER"
 sudo rm -f "$ROOTFS/lib/modules/$KVER/build" "$ROOTFS/lib/modules/$KVER/source"
+[ -n "$(find "$ROOTFS/lib/modules/$KVER" -name '*.ko*' -print -quit)" ] || die "rootfs 模块注入失败: $ROOTFS/lib/modules/$KVER"
 sudo cp "$(command -v qemu-aarch64-static)" "$ROOTFS/usr/bin/qemu-aarch64-static"
 
 cleanup() {
