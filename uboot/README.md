@@ -146,6 +146,8 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 
 > **发布说明（2026-12-22 修正）**：`v0.1.0`~`v0.1.2` 的 Release 资产**未包含**自建 U-Boot（构建产物只在 Actions artifact `e11-uboot`），Release 内仅有原厂 `cx3566z_boot_0x40_to_32mb.bin`。已修正 `.github/workflows/build.yml`：`release.needs` 增加 `uboot`，并把 `idbloader.img`、`u-boot.itb`、`e11-uboot-0x40_to_32mb.bin`、其 `.sha256` 与 `uboot-manifest.txt` 复制进 Release 并复核校验和。已发布版本需重新打 tag 才会带上。
 
+> **实机首跑修正（2026-12-22 22:13，用户提供 `ser.log`）**：这是自建 U-Boot 首次在 E11 上运行。日志确认 SPL/DDR/BL31 正常、`Net: eth1: ethernet@fe010000`（GMAC1 修正生效）、`starting USB...` 扫描两个 XHCI 控制器；但加载 `boot.scr` 后立即 `Unknown command '▒…' → SCRIPT FAILED`，随后落到 PXE/DHCP 目标，每次 PHY 自动协商超时（约 4~5 秒）循环，表现为卡住。根因：本 2017.09 vendor 树的 `cmd/source.c` 只把 `IMAGE_PARAM_INVAL`（`0xffffffff`）当 legacy script 长度表终止符，而 Ubuntu 24.04 的 `u-boot-tools mkimage` 生成的 `boot.scr` 用 `0` 终止（`00 00 08 e5 00 00 00 00`），导致源码指针越过脚本落到随机内存；成品 U-Boot 可接受该格式，故以前正常。修复：`netlog.patch` 同时接受 `0` 与 `0xffffffff` 两种终止符；`usbboot.patch` 的 `BOOT_TARGET_DEVICES()` 只保留 `USB → MMC(1/0)`（`boot_targets=usb0 mmc1 mmc0`），不再回退 PXE/DHCP/NVMe/MTD，避免协商超时循环。修正版尚未重编验证；`eth1` 的 PHY 协商超时只在无网线/链路 down 时出现，不阻塞脚本启动。
+
 ## 6. U 盘优先启动（usbboot，实验性）
 
 目标：插入可启动 U 盘时从 U 盘启动，否则从 eMMC 启动。结论分两层：

@@ -47,24 +47,27 @@ diff -ruN a/arch/arm/dts/rk3568-radxa-e25.dts b/arch/arm/dts/rk3568-radxa-e25.dt
 +	};
 +};
 diff -ruN a/include/configs/rockchip-common.h b/include/configs/rockchip-common.h
---- a/include/configs/rockchip-common.h	2026-12-22 15:29:17.030463400 +0800
-+++ b/include/configs/rockchip-common.h	2026-12-22 15:30:09.438045300 +0800
-@@ -110,12 +110,16 @@
+--- a/include/configs/rockchip-common.h
++++ b/include/configs/rockchip-common.h
+@@ -110,14 +110,15 @@
  	#define BOOT_TARGET_DHCP(func)
  #endif
  
 +/*
-+ * AIUniBOX E11: try a bootable USB stick first, then SD/eMMC, matching the
-+ * stock cx3566z U-Boot boot_targets order (usb0 mmc1 ... mmc0 ...).
++ * AIUniBOX E11: try a bootable USB stick first, then SD/eMMC.
++ * Deliberately no PXE/DHCP/NVMe/MTD fallback: with gmac1 working the
++ * network targets re-run PHY auto-negotiation on every path and stall
++ * the boot for minutes when no boot script is found.
 + */
  #define BOOT_TARGET_DEVICES(func) \
 -	BOOT_TARGET_NVME(func) \
-+	BOOT_TARGET_USB(func) \
- 	BOOT_TARGET_MMC(func) \
-+	BOOT_TARGET_NVME(func) \
- 	BOOT_TARGET_MTD(func) \
- 	BOOT_TARGET_RKNAND(func) \
--	BOOT_TARGET_USB(func) \
- 	BOOT_TARGET_PXE(func) \
- 	BOOT_TARGET_DHCP(func)
+-	BOOT_TARGET_MMC(func) \
+-	BOOT_TARGET_MTD(func) \
+-	BOOT_TARGET_RKNAND(func) \
+ 	BOOT_TARGET_USB(func) \
+-	BOOT_TARGET_PXE(func) \
+-	BOOT_TARGET_DHCP(func)
++	BOOT_TARGET_MMC(func)
  
+ 
+ #ifdef CONFIG_ARM64

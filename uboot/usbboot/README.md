@@ -29,7 +29,7 @@
 
 | 文件 | 改动 |
 |---|---|
-| `include/configs/rockchip-common.h` | `BOOT_TARGET_DEVICES()` 顺序改为 **USB → MMC(1/0) → NVMe → MTD → RKNAND → PXE → DHCP** |
+| `include/configs/rockchip-common.h` | `BOOT_TARGET_DEVICES()` 只保留 **USB → MMC(1/0)**（2026-12-22 22:20 修正：去掉 PXE/DHCP/NVMe/MTD/RKNAND，避免脚本失败后卡在 PHY 协商循环） |
 | `arch/arm/dts/rk3568-radxa-e25.dts` | 追加 **1 个** E11 USB-A 供电 fixed regulator `e11_vcc5v0_host`（GPIO4_C4，`u-boot,dm-pre-reloc`、`regulator-boot-on`、`enable-active-high`、pinctrl bank4 pin20），标记 `&gpio4` 为 `u-boot,dm-pre-reloc`；禁用 E25 的 `led-sys`（E11 的 GPIO0_C1 是 ACM8623 pdn，不是系统 LED） |
 
 供电节点（与内核 `dts/rk3566-e11.dts` 一致；`board_init()` 的 `regulators_enable_boot_on()` 会在 `usb start` 前拉高 GPIO4_C4；U-Boot 里 USB-A 口走 `dwc3@fd000000` + `usb2phy0_host`）：
@@ -46,11 +46,11 @@ Type-C VBUS（GPIO4_C5）由 HUSB311 策略控制，**不在 U-Boot 强制打开
 |---|---|
 | 成品 `cx3566z`（2024-06-01，`1ffc68640a1`） | `usb0 mmc1 nvme0 nvme1 mmc0 mtd2 mtd1 mtd0 pxe dhcp` |
 | 自建（修改前，`cdbe95ed2fac`） | `nvme0 mmc1 mmc0 mtd2 mtd1 mtd0 usb0 pxe dhcp` |
-| 自建（应用 `usbboot.patch` 后） | `usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp` |
+| 自建（应用 `usbboot.patch` 后） | `usb0 mmc1 mmc0`（无网络/其它回退） |
 
 ### 1.3 构建与打包校验
 
-- `uboot/build-uboot.sh`：应用 `usbboot.patch`；编完后在 `u-boot` 二进制中 `grep -aF 'boot_targets=usb0 mmc1 mmc0'`，防止补丁未生效。
+- `uboot/build-uboot.sh`：应用 `usbboot.patch`；编完后在 `u-boot` 二进制中 `grep -aF 'boot_targets=usb0 mmc1 mmc0'`，防止补丁未生效；同时校验 `cmd/source.c` 接受两种 legacy script 长度表终止符。
 - `uboot/pack_uboot.py`：校验 `u-boot.itb` 内包含 `boot_targets=usb0 mmc1 mmc0` 与 `e11_vcc5v0_host`，并拒绝仍含旧版 `e11_vcc5v0_vbus` / `e11_usb_hub_pwren` / `e11_usb_host3_pwren` 节点。
 
 ## 2. 本地构建与静态校验（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，未刷机）
@@ -65,7 +65,7 @@ Type-C VBUS（GPIO4_C5）由 HUSB311 策略控制，**不在 U-Boot 强制打开
 
 FIT 内 U-Boot DTB 解析确认：
 
-- `boot_targets=usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp`；
+- `boot_targets=usb0 mmc1 mmc0`（无 PXE/DHCP/NVMe/MTD 回退）；
 - `/e11-vcc5v0-host`：`compatible = "regulator-fixed"`、`regulator-name = "e11_vcc5v0_host"`、`regulator-boot-on`、`enable-active-high`；`gpio = <0x10000060 0x14 0x00>` 指向 `/pinctrl/gpio@fe770000`（GPIO4）pin 20（PC4）；`pinctrl-0` 指向 `/pinctrl/e11-usb/e11-vcc5v0-host-en`，pins 为 `<0x04 0x14 0x00>`；
 - 不再存在旧版 GPIO0_A6/GPIO3_C7/GPIO3_D2..D5 供电节点；
 - `/led-sys` 为 `status = "disabled"`（不把 GPIO0_C1 当 E25 系统 LED 驱动）；
