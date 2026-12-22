@@ -82,13 +82,23 @@ if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$
 fi
 tail -n 25 "$WORK/build.log" || true
 
-# 选择 FIT（u-boot.itb）与 RKNS loader（idbloader）
-ITB=""
-for f in u-boot.itb fit/uboot.itb uboot.img; do
-    [ -f "$f" ] || continue
-    magic="$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')"
-    if [ "$magic" = "d00dfeed" ]; then ITB="$f"; break; fi
+# 选择 FIT（u-boot.itb）：成品是内联数据布局（data-offset），而 fit/uboot.itb 是 -p 0x1000
+# 的外置数据布局；用 fit/u-boot.its 重新以 `mkimage -E`（不带 -p）生成与成品一致的 FIT
+ITS=""
+for f in fit/u-boot.its u-boot.its; do
+    if [ -f "$f" ]; then ITS="$f"; break; fi
 done
+if [ -n "$ITS" ]; then
+    ITB="$WORK/u-boot-inline.itb"
+    ./tools/mkimage -f "$ITS" -E "$ITB" >/dev/null 2>&1 || die "mkimage 重新生成内联 FIT 失败"
+else
+    ITB=""
+    for f in u-boot.itb fit/uboot.itb uboot.img; do
+        [ -f "$f" ] || continue
+        magic="$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')"
+        if [ "$magic" = "d00dfeed" ]; then ITB="$f"; break; fi
+    done
+fi
 [ -n "$ITB" ] || die "未找到 FIT 格式的 u-boot.itb / uboot.img"
 
 # boot_merger 产出的 rk356x_spl_loader_*.bin 是升级工具格式，不是 eMMC 0x40 处的 RKNS idblock；
