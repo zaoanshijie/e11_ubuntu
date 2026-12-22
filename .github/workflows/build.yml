@@ -192,6 +192,48 @@ jobs:
             out/sha256sums.txt
           if-no-files-found: error
 
+  # 从源码重建引导区（Rockchip vendor U-Boot 2017.09，实验性，先产出 artifacts，不自动替换 Release）
+  uboot:
+    name: U-Boot 源码编译（vendor 2017.09）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 U-Boot 构建依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bison flex bc libssl-dev libncurses-dev \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            python3 git curl ca-certificates
+      - name: 编译 U-Boot 并组装引导区镜像
+        run: bash uboot/build-uboot.sh
+      - name: 产物校验与摘要
+        run: |
+          ls -lh out/idbloader.img out/u-boot.itb out/e11-uboot-0x40_to_32mb.bin
+          cat out/uboot-manifest.txt
+          test "$(stat -c%s out/e11-uboot-0x40_to_32mb.bin)" = "33521664"
+          test "$(head -c 4 out/idbloader.img | od -An -tx1 | tr -d ' \n')" = "524b4e53"
+          test "$(head -c 4 out/u-boot.itb | od -An -tx1 | tr -d ' \n')" = "d00dfeed"
+          strings out/u-boot.itb | grep -m1 "U-Boot 2017.09"
+          {
+            echo "### U-Boot 源码构建产物"
+            echo ""
+            echo '```'
+            cat out/uboot-manifest.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e11-uboot
+          path: |
+            out/idbloader.img
+            out/u-boot.itb
+            out/e11-uboot-0x40_to_32mb.bin
+            out/e11-uboot-0x40_to_32mb.bin.sha256
+            out/uboot-manifest.txt
+          if-no-files-found: error
+
   # tag v* 触发：汇总本次构建产物并发布 GitHub Release（预发布标记）
   release:
     name: 发布 GitHub Release

@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# 从公开源码重建 AIUniBOX E11 的成品引导区（U-Boot 2017.09 vendor 线）
+#
+# 依据实机 U-Boot 日志与成品镜像分析（images/cx3566z_boot_0x40_to_32mb.bin）：
+#   - U-Boot 2017.09-g1ffc68640a1-220414，FIT config `rk3568-radxa-e25`
+#     （Model: Radxa E25 Carrier Board），SPL/DDR v1.21-2d653b3476（1056MHz），BL31 v1.44
+# 对应公开源码：
+#   - radxa/u-boot（vendor 2017.09 分支，configs/radxa-e25-rk3568_defconfig）
+#   - rockchip-linux/rkbin（DDR v1.21 + BL31 v1.44）
+#
+# 本脚本只做本地/CI 构建，不连接、不写入任何设备。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="${OUT:-$ROOT/out}"
+WORK="${WORK:-$ROOT/.work/uboot}"
+UBOOT_COMMIT="${UBOOT_COMMIT:-cdbe95ed2fac1255bcc8ea8bf29ab58f3912174e}"
+RKBIN_COMMIT="${RKBIN_COMMIT:-a8008bfe3c9296f6e44d5aa221e865e450ed921d}"
+CROSS_COMPILE="${CROSS_COMPILE:-/usr/bin/aarch64-linux-gnu-}"
+UBOOT_DEFCONFIG="${UBOOT_DEFCONFIG:-radxa-e25-rk3568}"
+DDR_BIN="rk3566_ddr_1056MHz_v1.21.bin"
+BL31_ELF="rk3568_bl31_v1.44.elf"
+
+log() { echo "[build-uboot] $*"; }
+die() { echo "[build-uboot] ERROR: $*" >&2; exit 1; }
+
+for tool in "${CROSS_COMPILE}gcc" git curl tar python3 sed; do
+    command -v "$tool" >/dev/null 2>&1 || die "缺少构建工具: $tool"
+done
+
+mkdir -p "$OUT"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+
+log "下载 radxa/u-boot @ ${UBOOT_COMMIT}"
+curl -fsSL --retry 5 --retry-delay 3 -o "$WORK/u-boot.tar.gz" \
+    "https://github.com/radxa/u-boot/archive/${UBOOT_COMMIT}.tar.gz"
+tar -xzf "$WORK/u-boot.tar.gz" -C "$WORK"
+SRC_DIR="$WORK/u-boot-${UBOOT_COMMIT}"
+[ -d "$SRC_DIR" ] || SRC_DIR="$(find "$WORK" -maxdepth 1 -type d -name 'u-boot-*' | head -n 1)"
+[ -d "$SRC_DIR" ] || die "解压 U-Boot 源码失败"
+mv "$SRC_DIR" "$WORK/u-boot"
+
+log "稀疏拉取 rockchip-linux/rkbin @ ${RKBIN_COMMIT}"
+git clone -q --filter=blob:none --no-checkout --depth 1 \
+    https://github.com/rockchip-linux/rkbin.git "$WORK/rkbin"
+git -C "$WORK/rkbin" fetch -q --depth 1 origin "$RKBIN_COMMIT"
+git -C "$WORK/rkbin" sparse-checkout init --cone
+git -C "$WORK/rkbin" sparse-checkout set bin/rk35 RKBOOT RKTRUST tools
+git -C "$WORK/rkbin" checkout -q FETCH_HEAD
+
+[ -f "$WORK/rkbin/bin/rk35/${DDR_BIN}" ] || die "rkbin 缺少 ${DDR_BIN}"
+[ -f "$WORK/rkbin/bin/rk35/${BL31_ELF}" ] || die "rkbin 缺少 ${BL31_ELF}"
+grep -q "${BL31_ELF}" "$WORK/rkbin/RKTRUST/RK3568TRUST.ini" \
+    || die "RK3568TRUST.ini 未指向 ${BL31_ELF}"
+
+# 1) vendor 2017.09 的打包脚本仍硬编码 python2；decode_bl31.py 本身可在 python3 下运行
+sed -i 's/PYTHON=python2/PYTHON=python3/g' "$WORK/u-boot/make.sh"
+sed -i '1s/python2/python3/' "$WORK/u-boot/arch/arm/mach-rockchip/decode_bl31.py"
+
+# 2) E25 默认 load 表使用 rk3568_ddr_1560MHz_v1.21.bin；E11 实测为 LPDDR4 1056MHz（2GB），
+#    成品 SPL 内为 rk3566_ddr_1056MHz_v1.21.bin（DDR 2d653b3476 / v1.21）
+sed -i "s/rk3568_ddr_1560MHz_v1.21.bin/${DDR_BIN}/g" \
+    "$WORK/rkbin/RKBOOT/RK3568MINIALL.ini"
+grep -q "FlashData=bin/rk35/${DDR_BIN}" "$WORK/rkbin/RKBOOT/RK3568MINIALL.ini" \
+    || die "RK3568MINIALL.ini 未切换到 ${DDR_BIN}"
+
+cd "$WORK/u-boot"
+log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
+if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$WORK/build.log" 2>&1; then
+    echo "----- build.log 末尾 -----" >&2
+    tail -n 160 "$WORK/build.log" >&2 || true
+    die "U-Boot 编译失败，完整日志: $WORK/build.log"
+fi
+tail -n 25 "$WORK/build.log" || true
+
+# 选择 FIT（u-boot.itb）与 RKNS loader（idbloader）
+ITB=""
+for f in u-boot.itb fit/uboot.itb uboot.img; do
+    [ -f "$f" ] || continue
+    magic="$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')"
+    if [ "$magic" = "d00dfeed" ]; then ITB="$f"; break; fi
+done
+[ -n "$ITB" ] || die "未找到 FIT 格式的 u-boot.itb / uboot.img"
+
+IDB=""
+while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    magic="$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')"
+    if [ "$magic" = "524b4e53" ]; then IDB="$f"; break; fi
+done < <(find . "$WORK/rkbin" -maxdepth 2 -type f \
+            \( -name '*idblock*' -o -name '*loader*.bin' -o -name 'idbloader*' \) 2>/dev/null | sort)
+[ -n "$IDB" ] || die "未找到 RKNS 格式的 idblock/loader"
+
+log "idbloader: $IDB"
+log "u-boot.itb: $ITB"
+
+python3 "$ROOT/uboot/pack_uboot.py" \
+    --idb "$IDB" \
+    --itb "$ITB" \
+    --out "$OUT" \
+    --uboot-commit "$UBOOT_COMMIT" \
+    --rkbin-commit "$RKBIN_COMMIT" \
+    --defconfig "${UBOOT_DEFCONFIG}_defconfig" \
+    --ddr-blob "$DDR_BIN" \
+    --bl31-elf "$BL31_ELF"
+
+log "完成：$OUT/e11-uboot-0x40_to_32mb.bin"
