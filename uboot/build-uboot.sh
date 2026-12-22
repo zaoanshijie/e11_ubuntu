@@ -90,7 +90,12 @@ for f in fit/u-boot.its u-boot.its; do
 done
 if [ -n "$ITS" ]; then
     ITB="$WORK/u-boot-inline.itb"
-    ./tools/mkimage -f "$ITS" -E "$ITB" >/dev/null 2>&1 || die "mkimage 重新生成内联 FIT 失败"
+    # mkimage 的 /incbin/ 路径相对 ITS 所在目录解析；复制到源码根（各 .bin 所在处）再生成
+    cp "$ITS" ./u-boot.inline.its
+    if ! ./tools/mkimage -f ./u-boot.inline.its -E "$ITB" >"$WORK/mkimage-its.log" 2>&1; then
+        tail -n 20 "$WORK/mkimage-its.log" >&2 || true
+        die "mkimage 重新生成内联 FIT 失败（ITS=$ITS）"
+    fi
 else
     ITB=""
     for f in u-boot.itb fit/uboot.itb uboot.img; do
