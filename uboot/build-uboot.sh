@@ -66,10 +66,14 @@ grep -q "FlashData=bin/rk35/${DDR_BIN}" "$WORK/rkbin/RKBOOT/RK3568MINIALL.ini" \
     || die "RK3568MINIALL.ini 未切换到 ${DDR_BIN}"
 
 cd "$WORK/u-boot"
+# vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
+export KCFLAGS="${KCFLAGS:--Wno-error}"
 log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
 if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$WORK/build.log" 2>&1; then
+    echo "----- build.log 错误行 -----" >&2
+    grep -n -E "error:|Error [0-9]|undefined reference|No rule|not found" "$WORK/build.log" | tail -n 40 >&2 || true
     echo "----- build.log 末尾 -----" >&2
-    tail -n 160 "$WORK/build.log" >&2 || true
+    tail -n 80 "$WORK/build.log" >&2 || true
     die "U-Boot 编译失败，完整日志: $WORK/build.log"
 fi
 tail -n 25 "$WORK/build.log" || true
