@@ -41,7 +41,7 @@ CI 中为独立 job `uboot`（`build.yml`），或本地 Ubuntu 24.04：
 sudo apt-get install -y --no-install-recommends \
   build-essential bison flex bc libssl-dev libncurses-dev \
   device-tree-compiler gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-  python3 git curl ca-certificates
+  python3 git curl ca-certificates patch
 bash uboot/build-uboot.sh
 ```
 
@@ -53,18 +53,21 @@ bash uboot/build-uboot.sh
 4. `idbloader.img` 用 U-Boot 自带 `tools/mkimage -n rk3568 -T rksd -d <ddr>:spl/u-boot-spl.bin` 生成（`RKNS` 格式，与成品一致），不使用 `boot_merger` 生成的升级工具格式 loader。
 5. `u-boot.itb` 从 `fit/u-boot.its` 以 `mkimage -f ... -E` 重新生成，得到与成品一致的 inline `data-offset` 布局（`fit/uboot.itb` 是 `-E -p 0x1000` 的 `data-position` 布局，不采用）。
 6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`）与 netlog 标记，并组装 32 MiB 引导区 blob 与 manifest。
-7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：把串口控制台输出镜像到固定 UDP 组播 `239.255.77.77:47777`，同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、`tx_delay=0x4f`/`rx_delay=0x25`、`status = "okay"`），否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
+7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：把串口控制台输出镜像到固定 UDP 组播 `239.255.77.77:47777`，同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、`tx_delay=0x4f`/`rx_delay=0x25`、`status = "okay"`），并在 `rk3568-u-boot.dtsi` 给 `gmac1m0_*` 节点补 `u-boot,dm-pre-reloc`（否则 U-Boot 裁剪后的 DTB 会丢弃这些节点）；否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
+8. 构建末尾用 `nm u-boot` 检查 `e11_netlog_net_ready` 确实链接进 U-Boot proper，`pack_uboot.py` 再校验 `u-boot.itb` 内包含 `e11netlog` 字符串。
 
 ## 4. 产物与布局
 
-最近一次成功的构建：run [`50955566920`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50955566920)（`main` commit `4f355ef5`），artifact **`e11-uboot`**：
+最近一次成功的构建（含 netlog）：run [`50960808460`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)（`main` commit `69150abc`），artifact **`e11-uboot`**：
 
 | 产物 | 大小 | SHA256 |
 |---|---:|---|
-| `idbloader.img` | 301,056 B | `25cee031d75fb98f7f66396343edc4301f3385b375b4d85fa88a61b25939f017` |
-| `u-boot.itb` | 1,648,128 B | `a4f8c22dab6e80c8672d9bc9777cf40190e6b582c533bfc4315136c7c74f0d16` |
-| `e11-uboot-0x40_to_32mb.bin` | 33,521,664 B | `ef3ff2eb2ad287393466fdc63494152f33052e61b0854b64a989e59a53fa9760` |
-| `uboot-manifest.txt` | 739 B | 记录源码 commit、blob 偏移与各文件 SHA256 |
+| `idbloader.img` | 301,056 B | `9af71200398e6c43df9696f81764deb1aa2b2bc7808188693c0fb3d135c050a0` |
+| `u-boot.itb` | 1,682,944 B | `70071be5280ffa1a425130f032918a112f2737a3f6952463221c9a0d2575dec7` |
+| `e11-uboot-0x40_to_32mb.bin` | 33,521,664 B | `db4d99efbae3dd6dc714ab31ae63e7b464627c0eff8c7b8899edc21c99f1a394` |
+| `uboot-manifest.txt` | 876 B | 记录源码 commit、netlog/GMAC 说明、blob 偏移与各文件 SHA256 |
+
+（`idbloader.img` 的哈希每次构建不同，因为 SPL 版本字符串含构建时间。）
 
 `e11-uboot-0x40_to_32mb.bin` 布局（对应 eMMC 从 `0x40` 扇区起的 32 MiB 区域）：
 
@@ -78,15 +81,15 @@ FIT 结构与成品一致：配置 `rk3568-radxa-e25`；节点 `uboot`（load `0
 
 ### 与成品的差异（预期内）
 
-| 项 | 成品 | 源码构建 |
+| 项 | 成品 | 源码构建（无 netlog 时 / 含 netlog） |
 |---|---|---|
 | 构建来源 | 内部 commit `1ffc68640a1`，2024-06-01 | 公开 commit `cdbe95ed2fac`，2026-12-22 构建 |
-| 版本字符串 | `U-Boot 2017.09-g1ffc68640a1-220414` | `U-Boot 2017.09 (Dec 22 2026 - 02:37:40 +0000)`（SPL 同） |
+| 版本字符串 | `U-Boot 2017.09-g1ffc68640a1-220414` | `U-Boot 2017.09 (Dec 22 2026 - 03:12:27 +0000)`（SPL 同） |
 | `idbloader.img` | 315,392 B | 301,056 B（SPL 编译体积较小） |
-| `u-boot.itb` | 1,678,848 B（`uboot` 1,398,368 B） | 1,648,128 B（`uboot` 1,368,064 B；FDT 23,000 vs 22,988 B） |
+| `u-boot.itb` | 1,678,848 B（`uboot` 1,398,368 B） | 1,648,128 B → 1,682,944 B（netlog 32 KiB 环缓 + 代码 + gmac m0 节点） |
 | FIT 配置 / 布局 / DDR / BL31 | `rk3568-radxa-e25` / `data-offset` / v1.21 / v1.44 | 相同 |
 
-两者不是逐字节相同；**功能是否完全等价必须实机验证**。
+两者不是逐字节相同；**功能是否完全等价必须实机验证**。当前构建已做静态核验：`CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready`、`u-boot.itb` 含 `e11netlog`/`239.255.77.77` 字符串；FIT 内 DTB 共 149 节点，`/ethernet@fe010000` 为 `status = "okay"`、`reset-gpio = GPIO4_C2`、`tx_delay=0x4f`/`rx_delay=0x25`，5 个 `pinctrl-0` phandle 全部指向 `gmac1m0-*` 节点（无悬空引用）。以上均**未经实机验证**。
 
 ## 5. U-Boot 日志网络镜像（UDP 组播，实验性）
 
@@ -142,12 +145,12 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 
 1. 已按 `docs/07-验证与回退.md` 完成全盘备份，且手头有成品 `bootloader/cx3566z_boot_0x40_to_32mb.bin` 可回刷。
 2. 已确认 Maskrom 恢复路径可用（RKDevTool「高级功能 → 进入 Maskrom」；必要时能拆机短接 eMMC），否则不要写引导区。
-3. 当前系统能正常启动时，**没有必须替换 U-Boot 的理由**；该构建主要用于后续定制（如 netconsole、原生接受裸 initrd、E11 化板级 DTS）。
+3. 当前系统能正常启动时，**没有必须替换 U-Boot 的理由**；该构建主要用于后续定制（netlog 日志镜像、原生接受裸 initrd、E11 化板级 DTS）。
 
 步骤（保持标准镜像的 GPT / p1 / p2 / p3 不变）：
 
-1. 从 run `50955566920` 下载 artifact `e11-uboot`，核对
-   `sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256`（期望 `ef3ff2eb…fa9760`）。
+1. 从 run `50960808460` 下载 artifact `e11-uboot`，核对
+   `sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256`（期望 `db4d99ef…f1a394`）。
 2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）。
 3. RKDevTool 仅加一行：地址 `0x00000040`，文件 `e11-uboot-0x40_to_32mb.bin`，名字如 `uboot`，勾选并启用「强制按地址写」；不要勾其他行。
 4. 执行并等待完成，重启观察串口（`ttyS2 1500000 8N1`）。

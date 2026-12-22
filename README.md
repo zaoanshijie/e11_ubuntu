@@ -6,7 +6,7 @@
 
 本仓库把「主线 6.18 内核 + Ubuntu Base 24.04 rootfs」方案落成可自动构建、可产物校验、可刷机回退的工程框架：
 默认沿用设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`，不重编、不改写），只替换 **GPT 分区表 + 内核 Image + 设备树 DTB + Ubuntu rootfs**。
-另提供**实验性的 U-Boot 源码重建**（`radxa/u-boot` 2017.09 + `rkbin` 固定提交，CI 产出 `e11-uboot` artifact，尚未实机验证），见 [`uboot/README.md`](uboot/README.md)。
+另提供**实验性的 U-Boot 源码重建**（`radxa/u-boot` 2017.09 + `rkbin` 固定提交，CI 产出 `e11-uboot` artifact，尚未实机验证），并已加入 U-Boot 控制台日志 UDP 组播镜像（固定 `239.255.77.77:47777`）与 E11 GMAC1 配置，见 [`uboot/README.md`](uboot/README.md)。
 
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)（DTS 校验 → 内核/模块 → rootfs → 镜像组装）
 - 文档入口：[`docs/00-索引.md`](docs/00-索引.md)；当前状态：[`docs/02-工程状态.md`](docs/02-工程状态.md)
@@ -134,13 +134,13 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 ## 4. 当前状态（2026-12-22）
 
 **实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布（[run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601) 五 job 全绿，19 资产），待实机复测内核启动。**
-**U-Boot 源码重建已在 CI 跑通（[run 50955566920](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50955566920)，commit `4f355ef`，job `U-Boot 源码编译`）：`radxa/u-boot` 2017.09 + `rkbin`（DDR v1.21 / BL31 v1.44）产出 `e11-uboot-0x40_to_32mb.bin`（33,521,664 B，sha256 `ef3ff2eb…fa9760`）；仅完成构建与结构校验，未实机刷写。**
+**U-Boot 源码重建已在 CI 跑通（[run 50960808460](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)，commit `69150ab`，job `U-Boot 源码编译`）：`radxa/u-boot` 2017.09 + `rkbin`（DDR v1.21 / BL31 v1.44）产出 `e11-uboot-0x40_to_32mb.bin`（33,521,664 B，sha256 `db4d99ef…f1a394`）；并加入 U-Boot proper 控制台日志的 UDP 组播镜像（`239.255.77.77:47777`，SPL/DDR/BL31 不覆盖）与 E11 gmac1 DTS（m0 引脚组、GPIO4_C2 复位、tx/rx delay），静态校验通过（FIT 内 DTB 149 节点、`eth0` 状态 okay、5 个 pinctrl phandle 全部有效）；仅完成构建与结构校验，未实机刷写。**
 
 | 项 | 状态 |
 |---|---|
 | 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 构建 / 验证回退 / 分区与刷机流程） | ✅ 完成 |
-| GitHub Actions 工作流（dtb → kernel → rootfs → image；并行 uboot） | ✅ 全绿（run 50780302969；uboot job 见 run 50955566920） |
-| U-Boot 源码重建（vendor 2017.09，实验性） | ✅ CI 构建通过；❌ 未实机刷写 | `idbloader.img` 301,056 B、`u-boot.itb` 1,648,128 B（FIT `rk3568-radxa-e25`，inline）、blob 33,521,664 B；详见 `uboot/README.md` |
+| GitHub Actions 工作流（dtb → kernel → rootfs → image；并行 uboot） | ✅ 全绿（run 50780302969；uboot job 见 run 50960808460） |
+| U-Boot 源码重建（vendor 2017.09，实验性，含 netlog 组播日志） | ✅ CI 构建通过；❌ 未实机刷写 | `idbloader.img` 301,056 B、`u-boot.itb` 1,682,944 B（FIT `rk3568-radxa-e25`，inline）、blob 33,521,664 B；详见 `uboot/README.md` |
 | 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | ✅ 镜像/rootfs 构建验证；`/data` 初始化未实机运行 |
 | 构建产物 | ✅ `Image` 51,771,904 B / 1,444 模块；DTB 136,219 B；rootfs 228 包；`e11-ubuntu-gpt.bin` 17,408 B；合并镜像 10,700 MiB（zst 199 MB） |
 | 实机首次上电（U-Boot 读取 boot.scr / Image / DTB） | ✅ 已到达 U-Boot（v0.1.0 日志） |
