@@ -78,7 +78,7 @@ Release 页面：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.2>
 - **Windows 烧录工具**：`e11-usb-flasher-v0.1.2.zip`（内含 `flash-usb.cmd`、`e11-usb-flasher.ps1`、`README.md`、`zstd.exe` v1.5.6 win64 与许可证）——仅列出 USB 磁盘、清空所选 U 盘后流式解压写入镜像、支持 `.sha256` 校验与可选回读校验，写完将 U 盘设为脱机。详见 [`tools/windows/README.md`](tools/windows/README.md)。
 - 既有 eMMC 刷机资产与三区布局不变：仍按 §1.2 / §3.3 刷 `e11-ubuntu-gpt.bin`（`0x00000000`）与新的 `e11-ubuntu-from32mb.img.zst`（`0x00010000`）；原厂安卓机首次转换再加 `cx3566z_boot_0x40_to_32mb.bin`（`0x00000040`）。
 
-**校验和以 Release 资产 `e11-ubuntu-v0.1.2-sha256sums.txt` 为准；未实机刷写/启动验证。**
+**v0.1.2 发布记录**：tag `v0.1.2`（commit `a7ec26eb`）→ [run 51017297593](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51017297593) 六 job（dtb / kernel / rootfs / image / uboot / release）全绿（约 28 分 34 秒），Release 共 **25 个资产**；`e11-ubuntu-usb.img.zst` 502,136,279 B（sha256 `dc9b4800…e086db4`）、`e11-usb-flasher-v0.1.2.zip` 669,552 B（`87e5d775…cf30643`）、`ubuntu-rootfs.tar.zst` 378,897,995 B（856 包，`71d1e3bf…96594b0a`）、`e11-ubuntu-from32mb.img.zst` 502,182,406 B（`141db183…8821d46b`）、`e11-boot.ext4.zst` 49,317,626 B（`43b8bd96…48c05cda`）、`e11-ubuntu-gpt.bin` 17,408 B（`57dfbb2a…500bfaf3`，确定性不变）。**校验和以 Release 资产 `e11-ubuntu-v0.1.2-sha256sums.txt` 为准；未实机刷写/启动验证。**
 
 ## 2. 仓库结构
 
@@ -167,6 +167,7 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 | U 盘优先启动（成品 `usb0` 优先；自建 U-Boot 补 `usb0 mmc1 mmc0` + E11 USB 供电，`boot.scr` 设备无关） | 🟡 本地构建/静态校验通过；❌ 未实机验证 | `boot.scr` 2,349 B；DTB 159 节点、6 个供电节点/GPIO/pinctrl 引用有效；见 `uboot/usbboot/README.md` |
 | LXQt 桌面 + 排查工具集（SSH/串口/网络/存储/音视频/输入/mmc-utils/nano 等） | ✅ CI 构建通过；❌ 未实机验证 | SDDM 自动登录 `e11`（session `lxqt`）、`ssh.socket` 启用、DSI 自动旋转自启动；包清单见 `rootfs/setup-rootfs.sh` 与 Release `rootfs-manifest.txt` |
 | U 盘整盘镜像 `e11-ubuntu-usb.img.zst` + Windows 烧录工具 | ✅ CI 构建/静态校验通过；❌ 未实机启动 | 解压 11,205,083,136 B；独立 GPT/PARTUUID，`root=PARTUUID=0e110012-…`，根卷标 `e11rootusb`；工具见 `tools/windows/README.md` |
+| Release v0.1.2（预发布） | ✅ 已发布，25 个资产；❌ 未实机复测 | [run 51017297593](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51017297593) 六 job 全绿；`e11-ubuntu-usb.img.zst` 502,136,279 B（`dc9b4800…e086db4`）、`e11-usb-flasher-v0.1.2.zip` 669,552 B（`87e5d775…cf30643`）、rootfs 856 包（`71d1e3bf…96594b0a`） |
 | 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | ✅ 镜像/rootfs 构建验证；`/data` 初始化未实机运行 |
 | 构建产物 | ✅ `Image` 51,771,904 B / 1,444 模块；DTB 136,219 B；rootfs 228 包；`e11-ubuntu-gpt.bin` 17,408 B；合并镜像 10,700 MiB（zst 199 MB） |
 | 实机首次上电（U-Boot 读取 boot.scr / Image / DTB） | ✅ 已到达 U-Boot（v0.1.0 日志） |
