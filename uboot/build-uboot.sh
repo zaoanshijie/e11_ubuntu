@@ -91,17 +91,17 @@ for f in u-boot.itb fit/uboot.itb uboot.img; do
 done
 [ -n "$ITB" ] || die "未找到 FIT 格式的 u-boot.itb / uboot.img"
 
-IDB=""
-while IFS= read -r f; do
-    [ -f "$f" ] || continue
-    magic="$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')"
-    if [ "$magic" = "524b4e53" ]; then IDB="$f"; break; fi
-done < <(find . "$WORK/rkbin" -maxdepth 2 -type f \
-            \( -name '*idblock*' -o -name '*loader*.bin' -o -name 'idbloader*' \) 2>/dev/null | sort)
-[ -n "$IDB" ] || die "未找到 RKNS 格式的 idblock/loader"
+# boot_merger 产出的 rk356x_spl_loader_*.bin 是升级工具格式，不是 eMMC 0x40 处的 RKNS idblock；
+# 直接用 U-Boot 自带的 mkimage -T rksd 生成 DDR + SPL 的 RKNS idblock（与成品 idbloader 同格式）
+[ -s spl/u-boot-spl.bin ] || die "缺少 spl/u-boot-spl.bin"
+IDB="$WORK/idbloader.img"
+./tools/mkimage -n rk3568 -T rksd \
+    -d "$WORK/rkbin/bin/rk35/${DDR_BIN}:spl/u-boot-spl.bin" "$IDB" >/dev/null
+magic="$(head -c 4 "$IDB" | od -An -tx1 | tr -d ' \n')"
+[ "$magic" = "524b4e53" ] || die "生成的 idbloader 不是 RKNS 格式（magic=$magic）"
 
-log "idbloader: $IDB"
-log "u-boot.itb: $ITB"
+log "idbloader: $IDB ($(stat -c%s "$IDB") bytes)"
+log "u-boot.itb: $ITB ($(stat -c%s "$ITB") bytes)"
 
 python3 "$ROOT/uboot/pack_uboot.py" \
     --idb "$IDB" \
