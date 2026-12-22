@@ -5,7 +5,7 @@
 
 ## 相对基线的主要改动
 
-1. `model` / `compatible` 改为 AIUniBOX E11；`chosen/bootargs` 改为 `console=ttyS2,1500000 console=tty1 rootwait rw cma=256M fbcon=rotate:3 net.ifnames=0`（保留 `earlycon`）。
+1. `model` / `compatible` 改为 AIUniBOX E11；`chosen` 节点**不设置 `bootargs`**（由 `boot/boot.cmd.in` 提供完整命令行，含 `earlycon` 与 `console=ttyS2,1500000`；原因见 `docs/09-原厂镜像对照与修正.md`）。
 2. 删除无主线驱动的 `rk809_sound`（`rockchip,multicodecs-card`）。
 3. 追加 `AIUniBOX E11 additions` 区块：
    - `/adc-keys`（SARADC ch0 三键：音量+ 115/1750 µV、音量− 114/297500 µV、麦克风 248/980000 µV）；

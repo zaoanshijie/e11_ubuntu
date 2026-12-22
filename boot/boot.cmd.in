@@ -31,7 +31,7 @@ setenv e11_root "PARTUUID=@ROOT_PARTUUID@"
 if test -n "${rootpart}"; then
     setenv e11_root "${rootpart}"
 fi
-setenv bootargs "root=${e11_root} rootwait rw console=ttyS2,1500000 console=tty1 cma=256M fbcon=rotate:3 net.ifnames=0 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory"
+setenv bootargs "earlycon=uart8250,mmio32,0xfe660000 root=${e11_root} rootwait rw console=ttyS2,1500000 console=tty1 cma=256M fbcon=rotate:3 net.ifnames=0 cgroup_enable=cpuset cgroup_memory=1"
 if test -n "${extraargs}"; then
     setenv bootargs "${bootargs} ${extraargs}"
 fi

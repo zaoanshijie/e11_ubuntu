@@ -56,7 +56,12 @@
 	};
 
 	chosen {
-		bootargs = "earlycon=uart8250,mmio32,0xfe660000 console=ttyS2,1500000 console=tty1 rootwait rw cma=256M fbcon=rotate:3 net.ifnames=0";
+		/* bootargs comes from U-Boot env (boot.scr); do NOT set it here.
+		 * Rockchip U-Boot's board_fdt_chosen_bootargs() -> env_update() merges
+		 * /chosen/bootargs into env bootargs by key, and with two console= keys
+		 * both slots get overwritten by the DTB's second console=tty1, killing
+		 * the serial console.  See docs/09-原厂镜像对照与修正.md.
+		 */
 	};
 
 	dc_12v: dc-12v {
