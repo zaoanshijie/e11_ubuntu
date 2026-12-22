@@ -91,7 +91,9 @@ fi
 tail -n 25 "$WORK/build.log" || true
 
 grep -q '^CONFIG_E11_NETLOG=y$' .config || die "CONFIG_E11_NETLOG 未启用（检查 Kconfig/defconfig 补丁）"
-"${CROSS_COMPILE}nm" u-boot | grep -q ' e11_netlog_net_ready$' \
+# 注意：不要用 `nm u-boot | grep -q`，pipefail 下 grep -q 提前退出会让 nm 收到 SIGPIPE（rc=141）造成误报
+"${CROSS_COMPILE}nm" u-boot > "$WORK/u-boot.nm" || die "nm 无法读取 u-boot"
+grep -q ' e11_netlog_net_ready$' "$WORK/u-boot.nm" \
     || die "u-boot 未链接 e11_netlog（CONFIG_E11_NETLOG 被静默丢弃？）"
 log "netlog 模块已编译进 u-boot"
 

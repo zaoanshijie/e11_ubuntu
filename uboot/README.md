@@ -54,7 +54,9 @@ bash uboot/build-uboot.sh
 5. `u-boot.itb` 从 `fit/u-boot.its` 以 `mkimage -f ... -E` 重新生成，得到与成品一致的 inline `data-offset` 布局（`fit/uboot.itb` 是 `-E -p 0x1000` 的 `data-position` 布局，不采用）。
 6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`）与 netlog 标记，并组装 32 MiB 引导区 blob 与 manifest。
 7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：把串口控制台输出镜像到固定 UDP 组播 `239.255.77.77:47777`，同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、`tx_delay=0x4f`/`rx_delay=0x25`、`status = "okay"`），并在 `rk3568-u-boot.dtsi` 给 `gmac1m0_*` 节点补 `u-boot,dm-pre-reloc`（否则 U-Boot 裁剪后的 DTB 会丢弃这些节点）；否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
-8. 构建末尾用 `nm u-boot` 检查 `e11_netlog_net_ready` 确实链接进 U-Boot proper，`pack_uboot.py` 再校验 `u-boot.itb` 内包含 `e11netlog` 字符串。
+8. 构建末尾用 `nm u-boot` 检查 `e11_netlog_net_ready` 确实链接进 U-Boot proper，`pack_uboot.py` 再校验 `u-boot.itb` 内包含 `e11netlog` 字符串。注意先把 `nm` 输出写到 `$WORK/u-boot.nm` 再 `grep -q`：`set -o pipefail` 下 `nm u-boot | grep -q` 会因 `grep` 提前退出、`nm` 收到 SIGPIPE（141）而误报“未链接 e11_netlog”（CI 上因输出较短偶然未触发，本地 4 vCPU 构建实测触发并已修复）。
+
+> 本地复核（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，经代理）：`bash uboot/build-uboot.sh` 约 **1 分 25 秒**，生成 `idbloader.img` 301,056 B、`u-boot.itb` 1,682,944 B、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B 与 `out/uboot-manifest.txt`（含 netlog/GMAC 行），详见 `docs/06-构建与产物.md` §2.3。哈希随构建时间不同而不同；仍未实机刷写。
 
 ## 4. 产物与布局
 

@@ -135,6 +135,7 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 **实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布（[run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601) 五 job 全绿，19 资产），待实机复测内核启动。**
 **U-Boot 源码重建已在 CI 跑通（[run 50960808460](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)，commit `69150ab`，job `U-Boot 源码编译`）：`radxa/u-boot` 2017.09 + `rkbin`（DDR v1.21 / BL31 v1.44）产出 `e11-uboot-0x40_to_32mb.bin`（33,521,664 B，sha256 `db4d99ef…f1a394`）；并加入 U-Boot proper 控制台日志的 UDP 组播镜像（`239.255.77.77:47777`，SPL/DDR/BL31 不覆盖）与 E11 gmac1 DTS（m0 引脚组、GPIO4_C2 复位、tx/rx delay），静态校验通过（FIT 内 DTB 149 节点、`eth0` 状态 okay、5 个 pinctrl phandle 全部有效）；仅完成构建与结构校验，未实机刷写。**
+**本地构建验证（2026-12-22）：在 4 vCPU / 7.5 GiB x86_64 Ubuntu 24.04.5 主机按 `docs/06-构建与产物.md` §2 完整跑通 `build-kernel.sh full`（约 64 分钟，1,444 模块）、`build-rootfs.sh`（228 包，chroot 约 41 分钟）、`build-image.sh`（1 分 03 秒）与 `uboot/build-uboot.sh`（1 分 25 秒，修复了 `nm|grep -q` 在 pipefail 下的 SIGPIPE 误报），`out/sha256sums.txt` 9 项校验全部通过；GPT 与 CI 逐字节一致（`57dfbb2a…`）。仅本地构建与校验，未刷写设备；详见 `docs/06-构建与产物.md` §2.3。**
 
 | 项 | 状态 |
 |---|---|
