@@ -61,14 +61,16 @@ bash uboot/build-uboot.sh
 
 ## 4. 产物与布局
 
-最近一次 CI 成功构建（含 netlog，**usbboot 改动之前**）：run [`50960808460`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)（`main` commit `69150abc`），artifact **`e11-uboot`**（含 usbboot 的最新 CI run 见 §6 与 CI）：
+最近一次 CI 成功构建（含 netlog、E11 gmac1、usbboot）：[run `51001986838`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51001986838)（`main` commit `ac918454`，全 job 成功），artifact **`e11-uboot`**：
 
 | 产物 | 大小 | SHA256 |
 |---|---:|---|
-| `idbloader.img` | 301,056 B | `9af71200398e6c43df9696f81764deb1aa2b2bc7808188693c0fb3d135c050a0` |
-| `u-boot.itb` | 1,682,944 B | `70071be5280ffa1a425130f032918a112f2737a3f6952463221c9a0d2575dec7` |
-| `e11-uboot-0x40_to_32mb.bin` | 33,521,664 B | `db4d99efbae3dd6dc714ab31ae63e7b464627c0eff8c7b8899edc21c99f1a394` |
+| `idbloader.img` | 301,056 B | `194511d8f02944fb2e7e8d1e17c49719ea109d27133bc3358f28958ecf78623c` |
+| `u-boot.itb` | **1,684,480 B** | `2b86bf4d8c8a9f25cf7b5ddbf91e8bdaddc15fb6486e898afaf404b5b9d776dc` |
+| `e11-uboot-0x40_to_32mb.bin` | 33,521,664 B | `97dfb1aa28b0f5429083f1bb05bca150c792df4744c8807d8f96e203f6417a3f` |
 | `uboot-manifest.txt` | 876 B | 记录源码 commit、netlog/GMAC 说明、blob 偏移与各文件 SHA256 |
+
+此前 netlog 版（无 usbboot）[run `50960808460`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)：`idbloader.img` `9af71200…050a0`、`u-boot.itb` 1,682,944 B（`70071be5…5dec7`）、blob `db4d99ef…f1a394`。
 
 （`idbloader.img` 的哈希每次构建不同，因为 SPL 版本字符串含构建时间。）
 
@@ -84,15 +86,15 @@ FIT 结构与成品一致：配置 `rk3568-radxa-e25`；节点 `uboot`（load `0
 
 ### 与成品的差异（预期内）
 
-| 项 | 成品 | 源码构建（无 netlog 时 / 含 netlog） |
+| 项 | 成品 | 源码构建（无 netlog / netlog / 再加 usbboot） |
 |---|---|---|
 | 构建来源 | 内部 commit `1ffc68640a1`，2024-06-01 | 公开 commit `cdbe95ed2fac`，2026-12-22 构建 |
-| 版本字符串 | `U-Boot 2017.09-g1ffc68640a1-220414` | `U-Boot 2017.09 (Dec 22 2026 - 03:12:27 +0000)`（SPL 同） |
+| 版本字符串 | `U-Boot 2017.09-g1ffc68640a1-220414` | `U-Boot 2017.09 (Dec 22 2026 - 07:37:51 +0000)`（SPL 同） |
 | `idbloader.img` | 315,392 B | 301,056 B（SPL 编译体积较小） |
-| `u-boot.itb` | 1,678,848 B（`uboot` 1,398,368 B） | 1,648,128 B → 1,682,944 B（netlog 32 KiB 环缓 + 代码 + gmac m0 节点） |
+| `u-boot.itb` | 1,678,848 B（`uboot` 1,398,368 B） | 1,648,128 B → 1,682,944 B（netlog）→ **1,684,480 B**（+usbboot 6 供电节点/2 pinctrl 节点） |
 | FIT 配置 / 布局 / DDR / BL31 | `rk3568-radxa-e25` / `data-offset` / v1.21 / v1.44 | 相同 |
 
-两者不是逐字节相同；**功能是否完全等价必须实机验证**。当前构建已做静态核验：`CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready`、`u-boot.itb` 含 `e11netlog`/`239.255.77.77` 字符串；FIT 内 DTB 共 149 节点，`/ethernet@fe010000` 为 `status = "okay"`、`reset-gpio = GPIO4_C2`、`tx_delay=0x4f`/`rx_delay=0x25`，5 个 `pinctrl-0` phandle 全部指向 `gmac1m0-*` 节点（无悬空引用）。以上均**未经实机验证**。
+两者不是逐字节相同；**功能是否完全等价必须实机验证**。当前 CI 构建已做静态核验（run `51001986838`）：`CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready`；`u-boot.itb` 含 `e11netlog`、`239.255.77.77`、`boot_targets=usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp`、`e11_vcc5v0_host` 字符串；FIT 内 DTB **159 节点**（netlog 版 149）：`/ethernet@fe010000` 为 `status = "okay"`、`reset-gpio = GPIO4_C2`、`tx_delay=0x4f`/`rx_delay=0x25`，5 个 `pinctrl-0` phandle 全部指向 `gmac1m0-*`；6 个 E11 供电节点 `regulator-fixed`/`regulator-boot-on` 齐全，`gpio` 分别为 gpio0 pin 6（GPIO0_A6）与 gpio3 pin 23/26/27/28/29（GPIO3_C7、GPIO3_D2..D5，flags 0 高有效），pinctrl-0 指向 `e11-vcc5v0-{host,vbus}-en`，`/led-sys` 为 disabled。以上均**未经实机验证**。
 
 ## 5. U-Boot 日志网络镜像（UDP 组播，实验性）
 
@@ -162,6 +164,7 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 | 自建（补丁前） | `nvme0 mmc1 mmc0 mtd2 mtd1 mtd0 usb0 pxe dhcp` |
 | 自建（`usbboot.patch` 后） | `usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp` |
 
+CI（[run `51001986838`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51001986838)，commit `ac918454`）：dtb / uboot / kernel / rootfs / image 全绿（uboot job 59 秒）；`e11-uboot` 为 `u-boot.itb` 1,684,480 B（sha256 `2b86bf4d…9d776dc`）、blob 33,521,664 B（sha256 `97dfb1aa…f6417a3f`），与本地构建仅构建时间戳/哈希不同（尺寸一致）；静态解析结果同上（159 节点、供电/GPIO/pinctrl 全部有效）。
 本地构建（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，未刷机）：`bash uboot/build-uboot.sh` 1 分 19 秒 → `u-boot.itb` **1,684,480 B**（sha256 `bdb2fbb1…882265b0`）、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B（sha256 `cf93c0a2…6941f6db`）；FIT 内 DTB 159 节点（原 149），6 个供电节点、GPIO phandle（`/pinctrl/gpio@fdd60000` pin 6、`/pinctrl/gpio@fe760000` pin 23/26–29）与 pinctrl-0 引用均可解析，`/led-sys` 已 disabled。配套 `scripts/build-image.sh` 重建 1 分 01 秒：`boot.scr` 2,349 B；`out/sha256sums.txt` 9 项校验 OK。
 
 **U 盘制作、串口预期、`rootpart` 用法与全部限制见 [`usbboot/README.md`](usbboot/README.md)。** 关键限制：必须使用新版 `boot.scr`（v0.1.1 Release 的旧脚本仍写死 eMMC）；U 盘文件系统需 ext4 或 FAT32（不支持 exFAT/NTFS）；未插/无可启动脚本时自动回落 eMMC；根文件系统默认仍是 eMMC p2。**以上电源引脚与 U 盘实测均未在 E11 上验证。**
@@ -176,8 +179,8 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 
 步骤（保持标准镜像的 GPT / p1 / p2 / p3 不变）：
 
-1. 从最新成功的 `uboot` job（含 usbboot 的 run；本文档随推送回填）下载 artifact `e11-uboot`，核对
-   `sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256`（本地重建期望 `cf93c0a2…6941f6db`；CI 产物核对 manifest 内的实际哈希）。
+1. 从 [run `51001986838`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51001986838) 下载 artifact `e11-uboot`，核对
+   `sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256`（期望 `97dfb1aa…f6417a3f`）。
 2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）。
 3. RKDevTool 仅加一行：地址 `0x00000040`，文件 `e11-uboot-0x40_to_32mb.bin`，名字如 `uboot`，勾选并启用「强制按地址写」；不要勾其他行。
 4. 执行并等待完成，重启观察串口（`ttyS2 1500000 8N1`）。
