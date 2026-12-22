@@ -78,6 +78,9 @@ mkdir -p include
 cp "$ROOT/uboot/netlog/e11_netlog.h" include/e11_netlog.h
 patch -p1 --forward < "$ROOT/uboot/netlog/netlog.patch" \
     || die "netlog 补丁应用失败（radxa/u-boot commit 可能已变化）"
+log "应用 U 盘优先启动与 E11 USB 供电补丁（usbboot.patch）"
+patch -p1 --forward < "$ROOT/uboot/usbboot/usbboot.patch" \
+    || die "usbboot 补丁应用失败（radxa/u-boot commit 可能已变化）"
 # vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
 export KCFLAGS="${KCFLAGS:--Wno-error}"
 log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
@@ -96,6 +99,11 @@ grep -q '^CONFIG_E11_NETLOG=y$' .config || die "CONFIG_E11_NETLOG 未启用（�
 grep -q ' e11_netlog_net_ready$' "$WORK/u-boot.nm" \
     || die "u-boot 未链接 e11_netlog（CONFIG_E11_NETLOG 被静默丢弃？）"
 log "netlog 模块已编译进 u-boot"
+
+# usbboot：默认 boot_targets 应为 usb0 mmc1 mmc0 …（U 盘优先，其次 SD/eMMC）
+grep -aqF 'boot_targets=usb0 mmc1 mmc0' u-boot \
+    || die "默认 boot_targets 不是 U 盘优先（检查 usbboot.patch / rockchip-common.h）"
+log "默认启动顺序：usb0 -> mmc1 -> mmc0 -> 其余（U 盘无启动文件时回落到 eMMC）"
 
 # 选择 FIT（u-boot.itb）：成品是 data-offset 布局（数据紧随 FIT 结构，-E 但不带 -p）；
 # fit/uboot.itb 是 -E -p 0x1000 的 data-position 布局，与成品不一致

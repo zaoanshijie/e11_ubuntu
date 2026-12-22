@@ -1,0 +1,141 @@
+diff -ruN a/arch/arm/dts/rk3568-radxa-e25.dts b/arch/arm/dts/rk3568-radxa-e25.dts
+--- a/arch/arm/dts/rk3568-radxa-e25.dts	2026-12-22 15:29:16.016822300 +0800
++++ b/arch/arm/dts/rk3568-radxa-e25.dts	2026-12-22 15:30:09.440045400 +0800
+@@ -38,3 +38,115 @@
+ 		};
+ 	};
+ };
++
++/*
++ * AIUniBOX E11 USB host power rails (mirrors kernel rk3566-e11.dts):
++ *   - vcc5v0_host       GPIO0_A6 (also panel reset, active-high releases reset)
++ *   - vcc5v0_vbus       GPIO3_C7
++ *   - OTG VBUS          GPIO3_D2
++ *   - USB host pwren    GPIO3_D3
++ *   - USB hub pwren     GPIO3_D4
++ *   - USB host3 pwren   GPIO3_D5
++ * The Radxa E25 carrier has no such switches and the stock vendor U-Boot
++ * never drives them, so a USB storage device may be unpowered in U-Boot.
++ * Keep the rails on from board_init() (regulators_enable_boot_on()) before
++ * distro boot runs `usb start`.
++ */
++&pinctrl {
++	e11-usb {
++		e11_vcc5v0_host_en: e11-vcc5v0-host-en {
++			rockchip,pins = <0 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
++			u-boot,dm-pre-reloc;
++		};
++
++		e11_vcc5v0_vbus_en: e11-vcc5v0-vbus-en {
++			rockchip,pins = <3 RK_PC7 RK_FUNC_GPIO &pcfg_pull_none>;
++			u-boot,dm-pre-reloc;
++		};
++	};
++};
++
++&gpio0 {
++	u-boot,dm-pre-reloc;
++	status = "okay";
++};
++
++&gpio3 {
++	u-boot,dm-pre-reloc;
++	status = "okay";
++};
++
++/* E11 uses GPIO0_C1 for the codec power-down line, not a system LED */
++&led_sys {
++	status = "disabled";
++};
++
++/ {
++	e11_vcc5v0_host: e11-vcc5v0-host {
++		u-boot,dm-pre-reloc;
++		compatible = "regulator-fixed";
++		regulator-name = "e11_vcc5v0_host";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		gpio = <&gpio0 RK_PA6 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&e11_vcc5v0_host_en>;
++	};
++
++	e11_vcc5v0_vbus: e11-vcc5v0-vbus {
++		u-boot,dm-pre-reloc;
++		compatible = "regulator-fixed";
++		regulator-name = "e11_vcc5v0_vbus";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		gpio = <&gpio3 RK_PC7 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&e11_vcc5v0_vbus_en>;
++	};
++
++	e11_usb_otg_vbus: e11-usb-otg-vbus {
++		u-boot,dm-pre-reloc;
++		compatible = "regulator-fixed";
++		regulator-name = "e11_usb_otg_vbus";
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		gpio = <&gpio3 RK_PD2 GPIO_ACTIVE_HIGH>;
++	};
++
++	e11_usb_host_pwren: e11-usb-host-pwren {
++		u-boot,dm-pre-reloc;
++		compatible = "regulator-fixed";
++		regulator-name = "e11_usb_host_pwren";
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		gpio = <&gpio3 RK_PD3 GPIO_ACTIVE_HIGH>;
++	};
++
++	e11_usb_hub_pwren: e11-usb-hub-pwren {
++		u-boot,dm-pre-reloc;
++		compatible = "regulator-fixed";
++		regulator-name = "e11_usb_hub_pwren";
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		gpio = <&gpio3 RK_PD4 GPIO_ACTIVE_HIGH>;
++	};
++
++	e11_usb_host3_pwren: e11-usb-host3-pwren {
++		u-boot,dm-pre-reloc;
++		compatible = "regulator-fixed";
++		regulator-name = "e11_usb_host3_pwren";
++		enable-active-high;
++		regulator-boot-on;
++		regulator-always-on;
++		gpio = <&gpio3 RK_PD5 GPIO_ACTIVE_HIGH>;
++	};
++};
+diff -ruN a/include/configs/rockchip-common.h b/include/configs/rockchip-common.h
+--- a/include/configs/rockchip-common.h	2026-12-22 15:29:17.030463400 +0800
++++ b/include/configs/rockchip-common.h	2026-12-22 15:30:09.438045300 +0800
+@@ -110,12 +110,16 @@
+ 	#define BOOT_TARGET_DHCP(func)
+ #endif
+ 
++/*
++ * AIUniBOX E11: try a bootable USB stick first, then SD/eMMC, matching the
++ * stock cx3566z U-Boot boot_targets order (usb0 mmc1 ... mmc0 ...).
++ */
+ #define BOOT_TARGET_DEVICES(func) \
+-	BOOT_TARGET_NVME(func) \
++	BOOT_TARGET_USB(func) \
+ 	BOOT_TARGET_MMC(func) \
++	BOOT_TARGET_NVME(func) \
+ 	BOOT_TARGET_MTD(func) \
+ 	BOOT_TARGET_RKNAND(func) \
+-	BOOT_TARGET_USB(func) \
+ 	BOOT_TARGET_PXE(func) \
+ 	BOOT_TARGET_DHCP(func)
+ 

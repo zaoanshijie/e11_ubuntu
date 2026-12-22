@@ -55,12 +55,13 @@ bash uboot/build-uboot.sh
 6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`）与 netlog 标记，并组装 32 MiB 引导区 blob 与 manifest。
 7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：把串口控制台输出镜像到固定 UDP 组播 `239.255.77.77:47777`，同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、`tx_delay=0x4f`/`rx_delay=0x25`、`status = "okay"`），并在 `rk3568-u-boot.dtsi` 给 `gmac1m0_*` 节点补 `u-boot,dm-pre-reloc`（否则 U-Boot 裁剪后的 DTB 会丢弃这些节点）；否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
 8. 构建末尾用 `nm u-boot` 检查 `e11_netlog_net_ready` 确实链接进 U-Boot proper，`pack_uboot.py` 再校验 `u-boot.itb` 内包含 `e11netlog` 字符串。注意先把 `nm` 输出写到 `$WORK/u-boot.nm` 再 `grep -q`：`set -o pipefail` 下 `nm u-boot | grep -q` 会因 `grep` 提前退出、`nm` 收到 SIGPIPE（141）而误报“未链接 e11_netlog”（CI 上因输出较短偶然未触发，本地 4 vCPU 构建实测触发并已修复）。
+9. 应用 `uboot/usbboot/`（`usbboot.patch`）：默认启动顺序改为 U 盘优先（`boot_targets=usb0 mmc1 mmc0 nvme0 …`），E25 DTS 增加 E11 USB 供电节点并禁用 `led-sys`；`build-uboot.sh` / `pack_uboot.py` 校验 `boot_targets=usb0 mmc1 mmc0` 与 `e11_vcc5v0_host`。详见 §6。
 
 > 本地复核（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，经代理）：`bash uboot/build-uboot.sh` 约 **1 分 25 秒**，生成 `idbloader.img` 301,056 B、`u-boot.itb` 1,682,944 B、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B 与 `out/uboot-manifest.txt`（含 netlog/GMAC 行），详见 `docs/06-构建与产物.md` §2.3。哈希随构建时间不同而不同；仍未实机刷写。
 
 ## 4. 产物与布局
 
-最近一次成功的构建（含 netlog）：run [`50960808460`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)（`main` commit `69150abc`），artifact **`e11-uboot`**：
+最近一次 CI 成功构建（含 netlog，**usbboot 改动之前**）：run [`50960808460`](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50960808460)（`main` commit `69150abc`），artifact **`e11-uboot`**（含 usbboot 的最新 CI run 见 §6 与 CI）：
 
 | 产物 | 大小 | SHA256 |
 |---|---:|---|
@@ -141,7 +142,31 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 - `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `CONFIG_E11_NETLOG=y`）、`drivers/misc/{Kconfig,Makefile}`、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）、`arch/arm/dts/rk3568-u-boot.dtsi`（给 `gmac1m0_*` 引脚组加 `u-boot,dm-pre-reloc`，否则 U-Boot 裁剪后的 DTB 会丢掉 m0 节点、`pinctrl-0` 变成悬空 phandle）。
 - `uboot/pack_uboot.py` 校验 `u-boot.itb` 内包含 `e11netlog` 字符串，防止补丁被静默丢弃。
 
-## 6. 如何刷入（仅实验，风险自负）
+## 6. U 盘优先启动（usbboot，实验性）
+
+目标：插入可启动 U 盘时从 U 盘启动，否则从 eMMC 启动。结论分两层：
+
+- **成品 U-Boot 的默认启动顺序已经是 U 盘优先**：成品 `cx3566z_boot_0x40_to_32mb.bin` 内默认环境为
+  `boot_targets=usb0 mmc1 nvme0 nvme1 mmc0 mtd2 mtd1 mtd0 pxe dhcp`；实机 `ser.log` 也先输出 `starting USB...`、`scanning usb for storage devices...`，再扫 `mmc 0:1` 并加载 `/boot.scr`。
+- 但仅靠成品还不够：① 旧 `boot.cmd.in` 写死 `load mmc 0:1`，U 盘上的 `boot.scr` 仍会回读 eMMC 的内核/DTB；② E25 配置不驱动 E11 的 USB 供电引脚（GPIO0_A6、GPIO3_C7、GPIO3_D2..D5），U 盘可能无法枚举；③ 自建源码默认顺序 `boot_targets=nvme0 mmc1 mmc0 … usb0`，eMMC 在 USB 之前。
+
+本次改动：
+
+1. `boot/boot.cmd.in`：按 distro boot 导出的 `devtype`/`devnum`/`distro_bootpart` 加载 `fnEnv.txt`/`uInitrd`/`Image`/DTB（无这些变量时回退 `mmc 0:1`）；`fnEnv.txt` 可用 `rootpart=` 覆盖默认的 eMMC p2 `root=`。
+2. `uboot/usbboot/usbboot.patch`：重排 `include/configs/rockchip-common.h` 的 `BOOT_TARGET_DEVICES`（USB → MMC1/0 → NVMe → MTD → RKNAND → PXE → DHCP）；在 `arch/arm/dts/rk3568-radxa-e25.dts` 增加 6 个 E11 USB 供电 fixed regulator（boot-on，`regulators_enable_boot_on()` 在 `usb start` 前拉高）和对应 pinctrl 节点，禁用 E25 的 `led-sys`（E11 的 GPIO0_C1 是 codec pdn）。
+3. `build-uboot.sh` / `pack_uboot.py`：校验 `u-boot` 与 `u-boot.itb` 内含 `boot_targets=usb0 mmc1 mmc0` 和 `e11_vcc5v0_host`。
+
+| | 默认 `boot_targets` |
+|---|---|
+| 成品 `cx3566z` | `usb0 mmc1 nvme0 nvme1 mmc0 mtd2 mtd1 mtd0 pxe dhcp` |
+| 自建（补丁前） | `nvme0 mmc1 mmc0 mtd2 mtd1 mtd0 usb0 pxe dhcp` |
+| 自建（`usbboot.patch` 后） | `usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp` |
+
+本地构建（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，未刷机）：`bash uboot/build-uboot.sh` 1 分 19 秒 → `u-boot.itb` **1,684,480 B**（sha256 `bdb2fbb1…882265b0`）、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B（sha256 `cf93c0a2…6941f6db`）；FIT 内 DTB 159 节点（原 149），6 个供电节点、GPIO phandle（`/pinctrl/gpio@fdd60000` pin 6、`/pinctrl/gpio@fe760000` pin 23/26–29）与 pinctrl-0 引用均可解析，`/led-sys` 已 disabled。配套 `scripts/build-image.sh` 重建 1 分 01 秒：`boot.scr` 2,349 B；`out/sha256sums.txt` 9 项校验 OK。
+
+**U 盘制作、串口预期、`rootpart` 用法与全部限制见 [`usbboot/README.md`](usbboot/README.md)。** 关键限制：必须使用新版 `boot.scr`（v0.1.1 Release 的旧脚本仍写死 eMMC）；U 盘文件系统需 ext4 或 FAT32（不支持 exFAT/NTFS）；未插/无可启动脚本时自动回落 eMMC；根文件系统默认仍是 eMMC p2。**以上电源引脚与 U 盘实测均未在 E11 上验证。**
+
+## 7. 如何刷入（仅实验，风险自负）
 
 前置条件：
 
@@ -151,17 +176,18 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 
 步骤（保持标准镜像的 GPT / p1 / p2 / p3 不变）：
 
-1. 从 run `50960808460` 下载 artifact `e11-uboot`，核对
-   `sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256`（期望 `db4d99ef…f1a394`）。
+1. 从最新成功的 `uboot` job（含 usbboot 的 run；本文档随推送回填）下载 artifact `e11-uboot`，核对
+   `sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256`（本地重建期望 `cf93c0a2…6941f6db`；CI 产物核对 manifest 内的实际哈希）。
 2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）。
 3. RKDevTool 仅加一行：地址 `0x00000040`，文件 `e11-uboot-0x40_to_32mb.bin`，名字如 `uboot`，勾选并启用「强制按地址写」；不要勾其他行。
 4. 执行并等待完成，重启观察串口（`ttyS2 1500000 8N1`）。
-5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → `Net:   eth0: ethernet@fe010000` → 读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。同时在主机运行 `python3 uboot/netlog/recv.py` 应能收到 U-Boot proper 的完整文本日志（含重定位前的 banner/DRAM 行）。
+5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → `Net:   eth0: ethernet@fe010000` → 先 `starting USB...`（`usb0` 优先；无 U 盘则回落）→ 从启动介质读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。同时在主机运行 `python3 uboot/netlog/recv.py` 应能收到 U-Boot proper 的完整文本日志（含重定位前的 banner/DRAM 行）。
 6. 若失败：用 Maskrom 写回成品 `bootloader/cx3566z_boot_0x40_to_32mb.bin` 到 `0x00000040`；再不行按 `docs/08-分区与刷机流程.md` §5.2/§9 处理。
 
-## 7. 后续可选方向（未做）
+## 8. 后续可选方向（未做）
 
-- 把 `rk3568-radxa-e25` 替换为 E11 自有 DTS（`Model: AIUniBOX E11`、串口/网络/LED 等），避免 U-Boot 自检找不到 E25 的 PMIC 外设；当前 netlog 只对 `gmac1` 做了 E11 覆盖。
+- 把 `rk3568-radxa-e25` 替换为 E11 自有 DTS（`Model: AIUniBOX E11`、串口/网络/LED 等），避免 U-Boot 自检找不到 E25 的 PMIC 外设；当前 netlog 只对 `gmac1` 做了 E11 覆盖，USB 供电放在 E25 板级文件里。
+- 实机验证 usbboot（USB 供电/枚举、U 盘 ext4 与 FAT32、USB 根启动）及 netlog/GMAC。
 - 在 U-Boot 中直接支持裸 `initrd.img`（当前仍沿用 `uInitrd`）。
 - 增加 U-Boot 环境变量默认值（固定 `bootcmd` 为读取 p1 `/boot.scr`，减少当前 stock 流程里先尝试 Android/FIT 分区的等待与报错）。
 - 让 netlog 支持 SPL 阶段（需要把 DDR 训练 blob 换成自定义实现，不现实）；实机验证 netlog 与 GMAC RGMII 参数。

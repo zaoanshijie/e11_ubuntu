@@ -1,6 +1,6 @@
-# E11 Ubuntu boot script for the stock (unchanged) U-Boot.
+# E11 Ubuntu boot script (works from eMMC p1 or a USB boot partition).
 # Placeholders are replaced by scripts/build-image.sh:
-#   @ROOT_PARTUUID@ -> GPT partition 2 unique GUID
+#   @ROOT_PARTUUID@ -> GPT partition 2 unique GUID (eMMC rootfs)
 # Compile: mkimage -C none -A arm -T script -d boot.cmd boot.scr
 
 setenv load_addr "0x9000000"
@@ -8,13 +8,30 @@ setenv kernel_addr_r "0x02000000"
 setenv fdt_addr_r "0x12000000"
 setenv ramdisk_addr_r "0x12180000"
 
-# Need to be sure that we don't have root= already in bootargs
-setenv bootargs "root=PARTUUID=@ROOT_PARTUUID@ rootwait rw console=ttyS2,1500000 console=tty1 cma=256M fbcon=rotate:3 net.ifnames=0 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory"
+# distro boot exports devtype/devnum/distro_bootpart for the medium it scanned
+# (usb / mmc). Manual `source` without those variables falls back to eMMC p1.
+if test -n "${devtype}" && test -n "${devnum}" && test -n "${distro_bootpart}"; then
+    setenv e11_devtype "${devtype}"
+    setenv e11_devnum "${devnum}"
+    setenv e11_bootpart "${distro_bootpart}"
+else
+    setenv e11_devtype mmc
+    setenv e11_devnum 0
+    setenv e11_bootpart 1
+fi
 
-# Optional extra arguments from fnEnv.txt (extraargs=...)
-if load mmc 0:1 ${load_addr} fnEnv.txt; then
+# Optional fnEnv.txt from the same boot partition (extraargs=..., rootpart=...)
+if load ${e11_devtype} ${e11_devnum}:${e11_bootpart} ${load_addr} fnEnv.txt; then
     env import -t ${load_addr} ${filesize}
 fi
+
+# root= defaults to the eMMC rootfs (p2 PARTUUID). A USB fnEnv.txt can override
+# it with rootpart=/dev/sda2 or rootpart=PARTUUID=<unique-guid>.
+setenv e11_root "PARTUUID=@ROOT_PARTUUID@"
+if test -n "${rootpart}"; then
+    setenv e11_root "${rootpart}"
+fi
+setenv bootargs "root=${e11_root} rootwait rw console=ttyS2,1500000 console=tty1 cma=256M fbcon=rotate:3 net.ifnames=0 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory"
 if test -n "${extraargs}"; then
     setenv bootargs "${bootargs} ${extraargs}"
 fi
@@ -22,13 +39,13 @@ fi
 setenv initrd_load_addr "-"
 # 成品 U-Boot 2017.09 的 booti 只接受 legacy uImage/FIT ramdisk，
 # 直接传原始 zstd cpio 会报 Wrong Ramdisk Image Format；uInitrd 由 build-image.sh 用 mkimage 封装。
-if load mmc 0:1 ${ramdisk_addr_r} uInitrd; then
+if load ${e11_devtype} ${e11_devnum}:${e11_bootpart} ${ramdisk_addr_r} uInitrd; then
     setenv initrd_load_addr "${ramdisk_addr_r}"
 else
     echo "WARN: uInitrd not found, booting without initramfs"
 fi
-load mmc 0:1 ${kernel_addr_r} Image
-load mmc 0:1 ${fdt_addr_r} dtb/rockchip/rk3566-e11.dtb
+load ${e11_devtype} ${e11_devnum}:${e11_bootpart} ${kernel_addr_r} Image
+load ${e11_devtype} ${e11_devnum}:${e11_bootpart} ${fdt_addr_r} dtb/rockchip/rk3566-e11.dtb
 fdt addr ${fdt_addr_r}
 fdt resize 65536
 booti ${kernel_addr_r} ${initrd_load_addr} ${fdt_addr_r}

@@ -85,6 +85,10 @@ def main() -> None:
         raise SystemExit("u-boot.itb 未包含 BL31 v1.44（rkbin 版本不符）")
     if b"e11netlog" not in itb:
         raise SystemExit("u-boot.itb 未包含 E11 netlog 模块（CONFIG_E11_NETLOG）")
+    if b"boot_targets=usb0 mmc1 mmc0" not in itb:
+        raise SystemExit("u-boot.itb 默认 boot_targets 不是 U 盘优先（应为 usb0 mmc1 mmc0 …）")
+    if b"e11_vcc5v0_host" not in itb:
+        raise SystemExit("u-boot.itb 缺少 E11 USB 供电节点（usbboot.patch 的 regulator 节点被 DTB 裁剪？）")
     if b"v1.21" not in idb or b"2d653b3476" not in idb:
         raise SystemExit("idbloader 未包含预期的 DDR v1.21-2d653b3476")
     if len(idb) > ITB_OFFSET:
