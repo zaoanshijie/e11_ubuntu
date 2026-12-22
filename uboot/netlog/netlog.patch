@@ -38,6 +38,37 @@ diff -ruN a/arch/arm/dts/rk3568-radxa-cm3i.dtsi b/arch/arm/dts/rk3568-radxa-cm3i
  };
  
  &mdio1 {
+diff -ruN a/arch/arm/dts/rk3568-u-boot.dtsi b/arch/arm/dts/rk3568-u-boot.dtsi
+--- a/arch/arm/dts/rk3568-u-boot.dtsi	2026-12-22 11:04:00.149503500 +0800
++++ b/arch/arm/dts/rk3568-u-boot.dtsi	2026-12-22 11:04:00.277849900 +0800
+@@ -378,6 +378,27 @@
+ 	u-boot,dm-pre-reloc;
+ };
+ 
++/* AIUniBOX E11: U-Boot proper DTB is shrunk to u-boot,dm-* nodes; keep GMAC1 m0 pins */
++&gmac1m0_miim {
++	u-boot,dm-pre-reloc;
++};
++
++&gmac1m0_tx_bus2 {
++	u-boot,dm-pre-reloc;
++};
++
++&gmac1m0_rx_bus2 {
++	u-boot,dm-pre-reloc;
++};
++
++&gmac1m0_rgmii_clk {
++	u-boot,dm-pre-reloc;
++};
++
++&gmac1m0_rgmii_bus {
++	u-boot,dm-pre-reloc;
++};
++
+ &gmac1m1_miim {
+ 	u-boot,dm-pre-reloc;
+ };
 diff -ruN a/common/board_r.c b/common/board_r.c
 --- a/common/board_r.c	2026-12-22 10:58:30.757248200 +0800
 +++ b/common/board_r.c	2026-12-22 10:58:38.071127600 +0800

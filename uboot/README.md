@@ -133,7 +133,7 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 ### 5.3 构建侧实现位置
 
 - `uboot/netlog/e11_netlog.c`、`uboot/netlog/e11_netlog.h`：环形缓冲、组播发送、`netlog flush` 命令（`netlog` 无参数打印当前状态）。
-- `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `CONFIG_E11_NETLOG=y`）、`drivers/misc/{Kconfig,Makefile}`、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）。
+- `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `CONFIG_E11_NETLOG=y`）、`drivers/misc/{Kconfig,Makefile}`、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）、`arch/arm/dts/rk3568-u-boot.dtsi`（给 `gmac1m0_*` 引脚组加 `u-boot,dm-pre-reloc`，否则 U-Boot 裁剪后的 DTB 会丢掉 m0 节点、`pinctrl-0` 变成悬空 phandle）。
 - `uboot/pack_uboot.py` 校验 `u-boot.itb` 内包含 `e11netlog` 字符串，防止补丁被静默丢弃。
 
 ## 6. 如何刷入（仅实验，风险自负）
