@@ -8,6 +8,7 @@
 """
 import argparse
 import hashlib
+import struct
 from pathlib import Path
 
 BLOB_SIZE = 32 * 1024 * 1024 - 32 * 1024
@@ -18,6 +19,40 @@ IDB_MAGIC = b"RKNS"
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def fdt_node_props(data: bytes, target: bytes) -> set:
+    """返回 FDT 中名为 target 的节点的直接属性名集合（用于区分 inline/external FIT）。"""
+    if data[:4] != FDT_MAGIC:
+        raise ValueError("not an FDT")
+    off_struct, off_strings, size_struct = (
+        struct.unpack(">I", data[8:12])[0],
+        struct.unpack(">I", data[12:16])[0],
+        struct.unpack(">I", data[36:40])[0],
+    )
+    pos, end, stack, props = off_struct, off_struct + size_struct, [], set()
+    while pos + 4 <= end:
+        token = struct.unpack(">I", data[pos:pos + 4])[0]
+        pos += 4
+        if token == 1:  # FDT_BEGIN_NODE
+            z = data.index(b"\0", pos)
+            stack.append(data[pos:z])
+            pos = (z + 4) & ~3
+        elif token == 2:  # FDT_END_NODE
+            stack.pop()
+        elif token == 3:  # FDT_PROP
+            length, nameoff = struct.unpack(">II", data[pos:pos + 8])
+            pos += 8
+            z = data.index(b"\0", off_strings + nameoff)
+            pname = data[off_strings + nameoff:z]
+            if stack and stack[-1] == target:
+                props.add(pname.decode("latin1"))
+            pos = (pos + length + 3) & ~3
+        elif token == 4:  # FDT_NOP
+            continue
+        elif token == 9:  # FDT_END
+            break
+    return props
 
 
 def main() -> None:
@@ -41,6 +76,9 @@ def main() -> None:
         raise SystemExit("idbloader 不是 RKNS 格式")
     if not itb.startswith(FDT_MAGIC):
         raise SystemExit("u-boot.itb 不是 FIT/FDT")
+    props = fdt_node_props(itb, b"uboot")
+    if "data-offset" not in props or "data-position" in props:
+        raise SystemExit(f"u-boot.itb 应为 inline FIT（data-offset），实际属性: {sorted(props)}")
     if b"rk3568-radxa-e25" not in itb:
         raise SystemExit("u-boot.itb 缺少 FIT 配置 rk3568-radxa-e25")
     if b"v1.44" not in itb:
