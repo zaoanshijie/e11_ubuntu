@@ -57,6 +57,10 @@ grep -q "${BL31_ELF}" "$WORK/rkbin/RKTRUST/RK3568TRUST.ini" \
 # 1) vendor 2017.09 的打包脚本仍硬编码 python2；decode_bl31.py 本身可在 python3 下运行
 sed -i 's/PYTHON=python2/PYTHON=python3/g' "$WORK/u-boot/make.sh"
 sed -i '1s/python2/python3/' "$WORK/u-boot/arch/arm/mach-rockchip/decode_bl31.py"
+# make.sh 只检查 `which python2`；提供指向 python3 的垫片即可满足检查
+mkdir -p "$WORK/bin"
+ln -sf "$(command -v python3)" "$WORK/bin/python2"
+export PATH="$WORK/bin:$PATH"
 
 # 2) E25 默认 load 表使用 rk3568_ddr_1560MHz_v1.21.bin；E11 实测为 LPDDR4 1056MHz（2GB），
 #    成品 SPL 内为 rk3566_ddr_1056MHz_v1.21.bin（DDR 2d653b3476 / v1.21）
