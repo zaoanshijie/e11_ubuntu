@@ -144,6 +144,8 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 - `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `CONFIG_E11_NETLOG=y`）、`drivers/misc/{Kconfig,Makefile}`、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）、`arch/arm/dts/rk3568-u-boot.dtsi`（给 `gmac1m0_*` 引脚组加 `u-boot,dm-pre-reloc`，否则 U-Boot 裁剪后的 DTB 会丢掉 m0 节点、`pinctrl-0` 变成悬空 phandle）。
 - `uboot/pack_uboot.py` 校验 `u-boot.itb` 内包含 `e11netlog` 字符串，防止补丁被静默丢弃。
 
+> **发布说明（2026-12-22 修正）**：`v0.1.0`~`v0.1.2` 的 Release 资产**未包含**自建 U-Boot（构建产物只在 Actions artifact `e11-uboot`），Release 内仅有原厂 `cx3566z_boot_0x40_to_32mb.bin`。已修正 `.github/workflows/build.yml`：`release.needs` 增加 `uboot`，并把 `idbloader.img`、`u-boot.itb`、`e11-uboot-0x40_to_32mb.bin`、其 `.sha256` 与 `uboot-manifest.txt` 复制进 Release 并复核校验和。已发布版本需重新打 tag 才会带上。
+
 ## 6. U 盘优先启动（usbboot，实验性）
 
 目标：插入可启动 U 盘时从 U 盘启动，否则从 eMMC 启动。结论分两层：

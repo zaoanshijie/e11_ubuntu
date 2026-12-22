@@ -243,7 +243,7 @@ jobs:
   release:
     name: 发布 GitHub Release
     runs-on: ubuntu-24.04
-    needs: [dtb, kernel, rootfs, image]
+    needs: [dtb, kernel, rootfs, image, uboot]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -283,6 +283,13 @@ jobs:
           cp release-download/e11-kernel/rk3566-e11.roundtrip.dts release-assets/
           cp release-download/e11-rootfs/ubuntu-rootfs.tar.zst release-assets/
           cp release-download/e11-rootfs/rootfs-manifest.txt release-assets/
+          # 源码编译的 U-Boot（vendor 2017.09：netlog 组播日志 + E11 gmac1 + usbboot）
+          cp release-download/e11-uboot/idbloader.img release-assets/
+          cp release-download/e11-uboot/u-boot.itb release-assets/
+          cp release-download/e11-uboot/e11-uboot-0x40_to_32mb.bin release-assets/
+          cp release-download/e11-uboot/e11-uboot-0x40_to_32mb.bin.sha256 release-assets/
+          cp release-download/e11-uboot/uboot-manifest.txt release-assets/
+          (cd release-assets && sha256sum -c e11-uboot-0x40_to_32mb.bin.sha256)
           # Windows U 盘烧录工具包（ps1 图形界面脚本 + 官方 zstd.exe v1.5.6 win64）
           ZSTD_URL="https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-v1.5.6-win64.zip"
           ZSTD_SHA256="7b4eff6719990e38aca93a4844c2e86a1935090625c4611f7e89675e999c56cc"
