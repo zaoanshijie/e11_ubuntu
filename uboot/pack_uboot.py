@@ -41,8 +41,6 @@ def main() -> None:
         raise SystemExit("idbloader 不是 RKNS 格式")
     if not itb.startswith(FDT_MAGIC):
         raise SystemExit("u-boot.itb 不是 FIT/FDT")
-    if b"data-position" in itb:
-        raise SystemExit("u-boot.itb 为外置数据布局（-p），与成品的 inline data-offset 布局不一致")
     if b"rk3568-radxa-e25" not in itb:
         raise SystemExit("u-boot.itb 缺少 FIT 配置 rk3568-radxa-e25")
     if b"v1.44" not in itb:

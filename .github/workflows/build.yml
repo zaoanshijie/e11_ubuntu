@@ -215,6 +215,9 @@ jobs:
           test "$(stat -c%s out/e11-uboot-0x40_to_32mb.bin)" = "33521664"
           test "$(head -c 4 out/idbloader.img | od -An -tx1 | tr -d ' \n')" = "524b4e53"
           test "$(head -c 4 out/u-boot.itb | od -An -tx1 | tr -d ' \n')" = "d00dfeed"
+          # 成品为 inline FIT：image 节点应只有 data-offset，不应有 data-position
+          fdtget -p out/u-boot.itb /images/uboot | grep -qx data-offset
+          ! fdtget -p out/u-boot.itb /images/uboot | grep -qx data-position
           strings out/u-boot.itb | grep -m1 "U-Boot 2017.09"
           {
             echo "### U-Boot 源码构建产物"
