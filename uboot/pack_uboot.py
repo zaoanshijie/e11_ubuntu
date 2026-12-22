@@ -89,6 +89,8 @@ def main() -> None:
         raise SystemExit("u-boot.itb 默认 boot_targets 不是 U 盘优先（应为 usb0 mmc1 mmc0 …）")
     if b"e11_vcc5v0_host" not in itb:
         raise SystemExit("u-boot.itb 缺少 E11 USB 供电节点（usbboot.patch 的 regulator 节点被 DTB 裁剪？）")
+    if b"e11_usb_hub_pwren" in itb or b"e11_usb_host3_pwren" in itb or b"e11_vcc5v0_vbus" in itb:
+        raise SystemExit("u-boot.itb 仍含旧版错误的 GPIO3 供电 regulator（usbboot.patch 未更新？）")
     if b"v1.21" not in idb or b"2d653b3476" not in idb:
         raise SystemExit("idbloader 未包含预期的 DDR v1.21-2d653b3476")
     if len(idb) > ITB_OFFSET:
@@ -119,7 +121,7 @@ def main() -> None:
         f"bl31_elf={args.bl31_elf}",
         "fit_config=rk3568-radxa-e25",
         "netlog_mcast=239.255.77.77:47777 (UDP, mac 01:00:5e:7f:4d:4d)",
-        "gmac_dts=e11-gmac1 (rgmii, m0, rst gpio4_c2, tx_delay=0x4f, rx_delay=0x25)",
+        "gmac_dts=e11-gmac1 (rgmii, m0, rst gpio4_c2, tx_delay=0x28, rx_delay=0x21, vccio5=1v8)",
         "layout=idb@abs_0x40+itb@abs_0x800000",
         f"idbloader_offset_in_blob=0x000000",
         f"uboot_itb_offset_in_blob=0x{ITB_OFFSET:x}",

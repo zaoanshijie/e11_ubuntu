@@ -16,6 +16,8 @@
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
 - U-Boot 源码重建（实验性）：[`uboot/README.md`](uboot/README.md)
 
+> **原厂镜像对照修正（2026-12-22）**：依据原厂 `boot_a` DTB 修正了 DTS/U-Boot 中从 CX3566-Z 误带入的 USB/面板供电、GMAC 延时、PMIC 地址、UART 与 GPIO3 hog 等配置，详见 [`docs/09-原厂镜像对照与修正.md`](docs/09-原厂镜像对照与修正.md)。
+
 > **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复。**v0.1.2 新增 LXQt 桌面/诊断工具与 U 盘整盘镜像/Windows 烧录工具，仅完成 CI 构建与静态校验，内核启动、桌面、USB 启动及全部硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
 ---
@@ -163,8 +165,8 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 |---|---|
 | 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 构建 / 验证回退 / 分区与刷机流程） | ✅ 完成 |
 | GitHub Actions 工作流（dtb → kernel → rootfs → image；并行 uboot） | ✅ 全绿（run 50780302969；uboot job 见 run 50960808460） |
-| U-Boot 源码重建（vendor 2017.09，实验性，含 netlog 组播日志 / E11 gmac1 / usbboot） | ✅ CI 构建通过（run `51001986838`）；❌ 未实机刷写 | `idbloader.img` 301,056 B、`u-boot.itb` 1,684,480 B（FIT `rk3568-radxa-e25`，inline）、blob 33,521,664 B（sha `97dfb1aa…f6417a3f`）；详见 `uboot/README.md` |
-| U 盘优先启动（成品 `usb0` 优先；自建 U-Boot 补 `usb0 mmc1 mmc0` + E11 USB 供电，`boot.scr` 设备无关） | 🟡 本地构建/静态校验通过；❌ 未实机验证 | `boot.scr` 2,349 B；DTB 159 节点、6 个供电节点/GPIO/pinctrl 引用有效；见 `uboot/usbboot/README.md` |
+| U-Boot 源码重建（vendor 2017.09，实验性，含 netlog 组播日志 / E11 gmac1 / usbboot） | 🟡 原厂对照修正版本地重编/静态校验通过；❌ 未实机刷写 | 修正版 `u-boot.itb` 1,683,968 B、blob sha `5b45cea2…2271a6`（`e11-vcc5v0-host`=GPIO4_C4、GMAC 0x28/0x21、SYR827@0x40）；历史 run `51001986838` 的 `97dfb1aa…` 含错误引脚已废弃；详见 `uboot/README.md` / `docs/09` |
+| U 盘优先启动（成品 `usb0` 优先；自建 U-Boot 补 `usb0 mmc1 mmc0` + E11 USB-A 供电 GPIO4_C4，`boot.scr` 设备无关） | 🟡 本地构建/静态校验通过（2026-12-22 修正）；❌ 未实机验证 | FIT DTB `/e11-vcc5v0-host`→GPIO4 pin20、pinctrl bank4 pin20、`led-sys` disabled；旧 6 供电节点版已废弃；见 `uboot/usbboot/README.md` |
 | LXQt 桌面 + 排查工具集（SSH/串口/网络/存储/音视频/输入/mmc-utils/nano 等） | ✅ CI 构建通过；❌ 未实机验证 | SDDM 自动登录 `e11`（session `lxqt`）、`ssh.socket` 启用、DSI 自动旋转自启动；包清单见 `rootfs/setup-rootfs.sh` 与 Release `rootfs-manifest.txt` |
 | U 盘整盘镜像 `e11-ubuntu-usb.img.zst` + Windows 烧录工具 | ✅ CI 构建/静态校验通过；❌ 未实机启动 | 解压 11,205,083,136 B；独立 GPT/PARTUUID，`root=PARTUUID=0e110012-…`，根卷标 `e11rootusb`；工具见 `tools/windows/README.md` |
 | Release v0.1.2（预发布） | ✅ 已发布，25 个资产；❌ 未实机复测 | [run 51017297593](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51017297593) 六 job 全绿；`e11-ubuntu-usb.img.zst` 502,136,279 B（`dc9b4800…e086db4`）、`e11-usb-flasher-v0.1.2.zip` 669,552 B（`87e5d775…cf30643`）、rootfs 856 包（`71d1e3bf…96594b0a`） |

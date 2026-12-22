@@ -98,6 +98,10 @@
 		vin-supply = <&dc_12v>;
 	};
 
+	/*
+	 * USB-A host 5V switch: GPIO4_C4, active high (stock DTB
+	 * vcc5v0-host-regulator).  This is also usb2phy0_host's supply.
+	 */
 	vcc5v0_host: vcc5v0-host-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc5v0_host";
@@ -106,41 +110,42 @@
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
 		enable-active-high;
-		gpio = <&gpio0 RK_PA6 GPIO_ACTIVE_HIGH>;
+		gpio = <&gpio4 RK_PC4 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&vcc5v0_host_en>;
 		vin-supply = <&vcc5v0_usb>;
 	};
 
-	vcc5v0_vbus: vcc5v0-vbus {
-		compatible = "regulator-fixed";
-		regulator-name = "vcc5v0_vbus";
-		regulator-always-on;
-		regulator-boot-on;
-		regulator-min-microvolt = <5000000>;
-		regulator-max-microvolt = <5000000>;
-		enable-active-high;
-		gpio = <&gpio3 RK_PC7 GPIO_ACTIVE_HIGH>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&vcc5v0_vbus_en>;
-	};
-
+	/*
+	 * Type-C VBUS switch: GPIO4_C5, active high (stock DTB
+	 * vcc5v0-otg-regulator).  Deliberately not always-on: VBUS is
+	 * controlled by the HUSB311/fusb302 sink-source policy.
+	 */
 	vcc5v0_otg: vcc5v0-otg-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc5v0_otg";
-		regulator-always-on;
-		regulator-boot-on;
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
 		enable-active-high;
+		gpio = <&gpio4 RK_PC5 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vcc5v0_otg_en>;
 		vin-supply = <&vcc5v0_usb>;
 	};
 
+	/* 3.3V rail for the internal MIPI-DSI panel: GPIO0_A5, active high. */
 	vcc3v3_lcd0_n: vcc3v3-lcd0-n {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc3v3_lcd0_n";
 		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
 		enable-active-high;
+		gpio = <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd0_pwr_en>;
+		vin-supply = <&vcc3v3_sys>;
 
 		regulator-state-mem {
 			regulator-off-in-suspend;
@@ -166,17 +171,6 @@
 		enable-active-high;
 	};
 
-	vcc3v3_pcie: vcc3v3-pcie {
-		compatible = "regulator-fixed";
-		regulator-name = "vcc3v3_pcie";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		enable-active-high;
-		gpio = <&gpio0 RK_PC2 GPIO_ACTIVE_HIGH>;
-		startup-delay-us = <5000>;
-		vin-supply = <&dc_12v>;
-	};
-
 	ext_cam_clk: external-camera-clock {
 		compatible = "fixed-clock";
 		clock-frequency = <24000000>;
@@ -200,7 +194,7 @@
 
 		status_blue: status-blue {
 			label = "blue:status";
-			gpios = <&gpio0 RK_PD6 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio0 RK_PB7 GPIO_ACTIVE_HIGH>;
 			linux,default-trigger = "heartbeat";
 			default-state = "on";
 		};
@@ -212,7 +206,8 @@
 		clock-names = "ext_clock";
 		pinctrl-names = "default";
 		pinctrl-0 = <&wifi_enable_h>;
-		post-power-on-delay-ms = <500>;
+		post-power-on-delay-ms = <200>;
+		power-off-delay-ms = <200>;
 		reset-gpios = <&gpio2 RK_PB1 GPIO_ACTIVE_LOW>;
 	};
 
@@ -279,60 +274,33 @@
 	vccio7-supply = <&vcc_3v3>;
 };
 
-/*
- * USB power rails and the WiFi VBAT rail are hard-wired to GPIO3
- * pins with no other driver: hold them on from boot.
- */
-&gpio3 {
-	wifi-vbat-hog {
-		gpio-hog;
-		gpios = <25 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "wifi-vbat";
-	};
-
-	usb-otg-vbus-hog {
-		gpio-hog;
-		gpios = <26 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "usb-otg-vbus";
-	};
-
-	usb-host-pwren-hog {
-		gpio-hog;
-		gpios = <27 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "usb-host-pwren";
-	};
-
-	usb-hub-pwren-hog {
-		gpio-hog;
-		gpios = <28 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "usb-hub-pwren";
-	};
-
-	usb-host3-pwren-hog {
-		gpio-hog;
-		gpios = <29 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "usb-host3-pwren";
+/* Stock DTB reboot-mode magic in PMUGRF; lets `reboot loader` enter Rockusb. */
+&pmugrf {
+	reboot-mode {
+		compatible = "syscon-reboot-mode";
+		offset = <0x200>;
+		mode-normal = <BOOT_NORMAL>;
+		mode-loader = <BOOT_BL_DOWNLOAD>;
+		mode-bootloader = <BOOT_BL_DOWNLOAD>;
+		mode-recovery = <BOOT_RECOVERY>;
+		mode-fastboot = <BOOT_FASTBOOT>;
 	};
 };
 
 &i2c0 {
 	status = "okay";
 
-	vdd_cpu: tcs4525@1c {
-		compatible = "tcs,tcs4525";
-		reg = <0x1c>;
+	/* Stock DTB: silergy,syr827 at 0x40 on i2c0 (not TCS4525 @0x1c). */
+	vdd_cpu: syr827@40 {
+		compatible = "silergy,syr827";
+		reg = <0x40>;
 		vin-supply = <&vcc5v0_sys>;
 		regulator-compatible = "fan53555-reg";
 		regulator-name = "vdd_cpu";
 		regulator-min-microvolt = <712500>;
-		regulator-max-microvolt = <1390000>;
+		regulator-max-microvolt = <1500000>;
 		regulator-init-microvolt = <900000>;
-		regulator-ramp-delay = <2300>;
+		regulator-ramp-delay = <8000>;
 		fcs,suspend-voltage-selector = <1>;
 		regulator-always-on;
 		regulator-boot-on;
@@ -598,18 +566,18 @@
 		};
 
 		rk809_codec: codec {
-			#sound-dai-cells = <1>;
+			#sound-dai-cells = <0>;
 			compatible = "rockchip,rk809-codec", "rockchip,rk817-codec";
 			clocks = <&cru I2S1_MCLKOUT_TX>;
 			clock-names = "mclk";
 			assigned-clocks = <&cru I2S1_MCLKOUT_TX>, <&cru I2S1_MCLKOUT_RX>;
 			assigned-clock-rates = <12288000>;
 			assigned-clock-parents = <&cru CLK_I2S1_8CH_TX>, <&cru CLK_I2S1_8CH_TX>;
-			spk-ctl-gpios = <&gpio4 RK_PC4 GPIO_ACTIVE_HIGH>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&i2s1m0_mclk>;
 			hp-volume = <20>;
-			use-ext-amplifier;
+			spk-volume = <3>;
+			mic-in-differential;
 			status = "okay";
 		};
 	};
@@ -617,12 +585,6 @@
 
 &i2c1 {
 	status = "okay";
-
-	gt1x@14 {
-		compatible = "goodix,gt1x";
-		reg = <0x14>;
-		status = "disabled";
-	};
 
 	gt9xx@14 {
 		compatible = "goodix,gt9xx";
@@ -680,38 +642,12 @@
 };
 
 &i2c2 {
-	status = "okay";
-
-	bma250@18 {
-		compatible = "bma2xx_acc";
-		reg = <0x18>;
-		type = <2>;
-		irq_enable = <0>;
-		poll_delay_ms = <30>;
-		layout = <8>;
-		status = "okay";
-	};
-
-	ov13850@10 {
-		compatible = "ovti,ov13850";
-		reg = <0x10>;
-		status = "okay";
-		clocks = <&cru CLK_CAM0_OUT>;
-		clock-names = "xvclk";
-		power-domains = <&power RK3568_PD_VI>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&cam_clkout0>;
-		power-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
-		reset-gpios = <&gpio4 RK_PB1 GPIO_ACTIVE_HIGH>;
-		pwdn-gpios = <&gpio3 RK_PD0 GPIO_ACTIVE_HIGH>;
-		rockchip,camera-module-index = <0>;
-		rockchip,camera-module-facing = "back";
-		rockchip,camera-module-name = "ZC-OV13850R2A-V1";
-		rockchip,camera-module-lens-name = "Largan-50064B31";
-	};
-};
-
-&uart0 {
+	/*
+	 * Stock DTB has the camera sensors here (GC2083 @0x37, SC2336 @0x30)
+	 * plus the camera power/clock pins on GPIO3_D0/D1.  Camera support is
+	 * staged separately (docs/04-工程移植指南.md), so keep the bus idle
+	 * instead of probing unrelated sensors or claiming camera GPIOs.
+	 */
 	status = "okay";
 };
 
@@ -719,24 +655,8 @@
 	status = "okay";
 };
 
-/* TTL console. */
+/* TTL console on UART2 (ttyS2, 1500000 8N1, GPIO0_D0/D1). */
 &uart2 {
-	status = "okay";
-};
-
-&uart3 {
-	status = "okay";
-};
-
-&uart5 {
-	status = "okay";
-};
-
-&uart7 {
-	status = "okay";
-};
-
-&uart9 {
 	status = "okay";
 };
 
@@ -750,19 +670,9 @@
 	status = "okay";
 };
 
+/* Stock DTB disables the SD card controller (no card slot on E11). */
 &sdmmc0 {
-	bus-width = <4>;
-	cap-mmc-highspeed;
-	cap-sd-highspeed;
-	disable-wp;
-	no-sdio;
-	no-mmc;
-	sd-uhs-sdr104;
-	pinctrl-names = "default";
-	pinctrl-0 = <&sdmmc0_bus4 &sdmmc0_clk &sdmmc0_cmd &sdmmc0_det>;
-	vmmc-supply = <&vcc3v3_sd>;
-	vqmmc-supply = <&vccio_sd>;
-	status = "okay";
+	status = "disabled";
 };
 
 &sdmmc1 {
@@ -818,6 +728,7 @@
 };
 
 &usb2phy0_host {
+	phy-supply = <&vcc5v0_host>;
 	status = "okay";
 };
 
@@ -830,10 +741,12 @@
 };
 
 &usb2phy1_host {
+	phy-supply = <&vcc5v0_host>;
 	status = "okay";
 };
 
 &usb2phy1_otg {
+	phy-supply = <&vcc5v0_host>;
 	status = "okay";
 };
 
@@ -1060,8 +973,9 @@
 	pinctrl-0 = <&gmac1m0_miim &gmac1m0_tx_bus2 &gmac1m0_rx_bus2
 		     &gmac1m0_rgmii_clk &gmac1m0_rgmii_bus>;
 
-	tx_delay = <0x4f>;
-	rx_delay = <0x25>;
+	/* Stock DTB / measured E11 values: 40 / 33 (0x28 / 0x21). */
+	tx_delay = <0x28>;
+	rx_delay = <0x21>;
 
 	status = "okay";
 };
@@ -1097,11 +1011,11 @@
 
 	usb {
 		vcc5v0_host_en: vcc5v0-host-en {
-			rockchip,pins = <0 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
+			rockchip,pins = <4 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 
-		vcc5v0_vbus_en: vcc5v0-vbus-en {
-			rockchip,pins = <3 RK_PC7 RK_FUNC_GPIO &pcfg_pull_none>;
+		vcc5v0_otg_en: vcc5v0-otg-en {
+			rockchip,pins = <4 RK_PC5 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
 
@@ -1221,6 +1135,7 @@
 		reg = <0>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&lcd_rst>;
+		power-supply = <&vcc3v3_lcd0_n>;
 		reset-gpios = <&gpio0 RK_PA6 GPIO_ACTIVE_LOW>;
 		reset-delay-ms = <1>;
 		enable-delay-ms = <2>;
@@ -1279,6 +1194,10 @@
 	lcd {
 		lcd_rst: lcd-rst {
 			rockchip,pins = <0 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		lcd0_pwr_en: lcd0-pwr-en {
+			rockchip,pins = <0 RK_PA5 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
 };
