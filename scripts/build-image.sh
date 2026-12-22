@@ -14,7 +14,8 @@
 #   e11-ubuntu-gpt.bin              写入 eMMC 0x00000000（17,408 B，主 GPT）
 #   e11-boot.ext4.zst               380 MiB boot 分区镜像（ext4，可单独回滚 boot）
 #   e11-ubuntu-from32mb.img.zst     从 eMMC 0x00010000（32 MiB）起写入：boot + rootfs（10,700 MiB）
-#   boot.cmd / boot.scr / fnEnv.txt / image-manifest.txt / sha256sums.txt
+#   e11-ubuntu-usb.img.zst          U 盘整盘镜像（独立 GPT/固定 UUID/卷标 e11rootusb；GPT + p1 boot + p2 rootfs）
+#   boot.cmd / boot.scr / fnEnv.txt / image-manifest.txt / usb-image-manifest.txt / sha256sums.txt
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +44,19 @@ PARTUUID_DATA="0e110003-0000-4000-8000-e11b00700003"
 FS_UUID_BOOT="e11b0070-0000-4000-8000-000000000001"
 FS_UUID_ROOT="e11b0070-0000-4000-8000-000000000002"
 FS_UUID_DATA="e11b0070-0000-4000-8000-000000000003"
+
+# USB 整盘镜像（U 盘直启动）：与 eMMC 完全独立的 GUID/PARTUUID/卷标，避免同时插盘时混淆
+USB_DISK_GUID="0e110100-0000-4000-8000-e11b00a00000"
+USB_PARTUUID_BOOT="0e110011-0000-4000-8000-e11b00a00001"
+USB_PARTUUID_ROOT="0e110012-0000-4000-8000-e11b00a00002"
+USB_FS_UUID_BOOT="e11b00a0-0000-4000-8000-000000000001"
+USB_FS_UUID_ROOT="e11b00a0-0000-4000-8000-000000000002"
+USB_ROOT_LABEL="e11rootusb"
+USB_BOOT_START=2048                    # 1 MiB
+USB_ROOT_MIB="${USB_ROOT_MIB:-$ROOT_MIB}"
+USB_ROOT_START=$((USB_BOOT_START + BOOT_MIB * 2048))
+USB_ROOT_SECTORS=$((USB_ROOT_MIB * 2048))
+USB_TOTAL_SECTORS=$((USB_ROOT_START + USB_ROOT_SECTORS + 2048))   # 尾部留 1 MiB（含备份 GPT）
 
 log() { echo "[build-image] $*"; }
 die() { echo "[build-image] ERROR: $*" >&2; exit 1; }
@@ -196,12 +210,61 @@ ROOT_OFFSET_MIB=$(( (ROOT_START - BOOT_START) / 2048 ))
 dd if="$WORK/rootfs.ext4" of="$COMBINED" bs=1M seek="$ROOT_OFFSET_MIB" \
     conv=notrunc,sparse status=none
 
-log "压缩产物"
+log "压缩 eMMC 产物"
 zstd -T0 -3 -q -f -o "$OUT/e11-boot.ext4.zst" "$WORK/boot.ext4"
 zstd -T0 -3 -q -f -o "$OUT/e11-ubuntu-from32mb.img.zst" "$COMBINED"
-
 rm -f "$WORK/boot.ext4" "$WORK/rootfs.ext4" "$WORK/from32mb.img" "$DISK"
-sudo rm -rf "$ROOTFS"
+
+# ---- USB 整盘镜像：GPT + p1 boot(380 MiB) + p2 rootfs(10,304 MiB) ----
+# 默认 root= 指向 USB 自己的 p2（PARTUUID=0e110012-…），fstab 根分区卷标改为 e11rootusb；
+# 与 eMMC 的同名卷标/UUID 不冲突。e11-data-init 仍按 eMMC p3 PARTUUID 查找 /data（不存在则跳过）。
+log "生成 USB 整盘镜像（GPT + boot + rootfs，${USB_TOTAL_SECTORS} 扇区 = $((USB_TOTAL_SECTORS * 512)) B）"
+USB_BOOTDIR="$WORK/usb-boot-root"
+rm -rf "$USB_BOOTDIR"
+cp -a "$BOOTDIR" "$USB_BOOTDIR"
+rm -f "$USB_BOOTDIR/boot.cmd" "$USB_BOOTDIR/boot.scr"
+sed "s/@ROOT_PARTUUID@/$USB_PARTUUID_ROOT/g" "$ROOT/boot/boot.cmd.in" > "$WORK/usb-boot.cmd"
+mkimage -C none -A arm -T script -d "$WORK/usb-boot.cmd" "$USB_BOOTDIR/boot.scr" >/dev/null
+cp "$WORK/usb-boot.cmd" "$USB_BOOTDIR/boot.cmd"
+cp "$WORK/usb-boot.cmd" "$OUT/usb-boot.cmd"
+cp "$USB_BOOTDIR/boot.scr" "$OUT/usb-boot.scr"
+
+log "生成 usb-boot.ext4（${BOOT_MIB} MiB）"
+USB_BOOT_IMG="$WORK/usb-boot.ext4"
+rm -f "$USB_BOOT_IMG"
+truncate -s "${BOOT_MIB}M" "$USB_BOOT_IMG"
+sudo mke2fs -q -t ext4 -F -L e11boot -U "$USB_FS_UUID_BOOT" \
+    -O ^metadata_csum,^orphan_file -d "$USB_BOOTDIR" "$USB_BOOT_IMG"
+sudo chown "$(id -u):$(id -g)" "$USB_BOOT_IMG"
+
+log "生成 usb-rootfs.ext4（${USB_ROOT_MIB} MiB，卷标 ${USB_ROOT_LABEL}）"
+sudo cp "$ROOTFS/etc/fstab" "$WORK/fstab.emmc.bak"
+sudo sed -i "s|^LABEL=e11root |LABEL=${USB_ROOT_LABEL} |" "$ROOTFS/etc/fstab"
+grep -q "^LABEL=${USB_ROOT_LABEL} / " "$ROOTFS/etc/fstab" || die "USB rootfs fstab 根分区卷标改写失败"
+USB_ROOTFS_IMG="$WORK/usb-rootfs.ext4"
+rm -f "$USB_ROOTFS_IMG"
+truncate -s "${USB_ROOT_MIB}M" "$USB_ROOTFS_IMG"
+sudo mke2fs -q -t ext4 -F -L "$USB_ROOT_LABEL" -U "$USB_FS_UUID_ROOT" \
+    -d "$ROOTFS" "$USB_ROOTFS_IMG"
+sudo chown "$(id -u):$(id -g)" "$USB_ROOTFS_IMG"
+sudo cp "$WORK/fstab.emmc.bak" "$ROOTFS/etc/fstab"
+
+USBDISK="$WORK/usb-disk.img"
+rm -f "$USBDISK"
+truncate -s $((USB_TOTAL_SECTORS * 512)) "$USBDISK"
+sgdisk -Z "$USBDISK" >/dev/null 2>&1 || true
+sgdisk -a 1 -U "$USB_DISK_GUID" \
+    -n "1:${USB_BOOT_START}:+${BOOT_MIB}M" -t 1:8300 -u "1:${USB_PARTUUID_BOOT}" -c 1:e11boot \
+    -n "2:${USB_ROOT_START}:+${USB_ROOT_MIB}M" -t 2:8300 -u "2:${USB_PARTUUID_ROOT}" -c 2:e11root \
+    "$USBDISK" >/dev/null
+sgdisk -v "$USBDISK" >/dev/null || die "USB 镜像 GPT 校验失败"
+dd if="$USB_BOOT_IMG" of="$USBDISK" bs=1M seek=$((USB_BOOT_START / 2048)) conv=notrunc,sparse status=none
+dd if="$USB_ROOTFS_IMG" of="$USBDISK" bs=1M seek=$((USB_ROOT_START / 2048)) conv=notrunc,sparse status=none
+zstd -T0 -3 -q -f -o "$OUT/e11-ubuntu-usb.img.zst" "$USBDISK"
+( cd "$OUT" && sha256sum e11-ubuntu-usb.img.zst > e11-ubuntu-usb.img.zst.sha256 )
+USB_IMAGE_SHA256="$(awk '{print $1}' "$OUT/e11-ubuntu-usb.img.zst.sha256")"
+rm -f "$USB_BOOT_IMG" "$USB_ROOTFS_IMG" "$USBDISK" "$WORK/fstab.emmc.bak"
+sudo rm -rf "$ROOTFS" "$USB_BOOTDIR"
 
 {
     echo "kernel_version=$KVER"
@@ -224,10 +287,31 @@ sudo rm -rf "$ROOTFS"
     echo "git_commit=${GITHUB_SHA:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 } > "$OUT/image-manifest.txt"
 
+{
+    echo "usb_image=e11-ubuntu-usb.img.zst"
+    echo "usb_image_sha256=$USB_IMAGE_SHA256"
+    echo "usb_image_uncompressed_bytes=$((USB_TOTAL_SECTORS * 512))"
+    echo "usb_total_sectors=$USB_TOTAL_SECTORS"
+    echo "usb_disk_guid=$USB_DISK_GUID"
+    echo "usb_boot_start_lba=$USB_BOOT_START"
+    echo "usb_boot_mib=$BOOT_MIB"
+    echo "usb_root_start_lba=$USB_ROOT_START"
+    echo "usb_root_mib=$USB_ROOT_MIB"
+    echo "usb_partuuid_boot=$USB_PARTUUID_BOOT"
+    echo "usb_partuuid_root=$USB_PARTUUID_ROOT"
+    echo "usb_fs_uuid_boot=$USB_FS_UUID_BOOT"
+    echo "usb_fs_uuid_root=$USB_FS_UUID_ROOT"
+    echo "usb_root_label=$USB_ROOT_LABEL"
+    echo "usb_boot_script=usb-boot.scr (root=PARTUUID=$USB_PARTUUID_ROOT)"
+    echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "git_commit=${GITHUB_SHA:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
+} > "$OUT/usb-image-manifest.txt"
+
 (
     cd "$OUT"
     : > sha256sums.txt
     for f in e11-ubuntu-gpt.bin e11-boot.ext4.zst e11-ubuntu-from32mb.img.zst \
+             e11-ubuntu-usb.img.zst usb-boot.cmd usb-boot.scr \
              boot.cmd boot.scr fnEnv.txt "initrd.img-${KVER}" "uInitrd-${KVER}" "e11-kernel-${KVER}.tar.zst"; do
         [ -f "$f" ] && sha256sum "$f" >> sha256sums.txt
     done

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=E11 display rotate (DSI panel -> landscape)
+Comment=Rotate internal MIPI-DSI panel 90 degrees for LXQt (matches fbcon=rotate:3)
+Exec=/usr/local/bin/e11-display-rotate.sh
+Terminal=false
+NoDisplay=true
+OnlyShowIn=LXQt;
+X-LXQt-NeedTray=false

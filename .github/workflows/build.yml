@@ -116,7 +116,7 @@ jobs:
   rootfs:
     name: Ubuntu 24.04 rootfs 构建
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: 安装 chroot/qemu 依赖
@@ -141,10 +141,10 @@ jobs:
 
   # 组装可刷写镜像：GPT + boot.ext4 + rootfs.ext4 + 合并镜像
   image:
-    name: 镜像组装（GPT / boot / rootfs）
+    name: 镜像组装（GPT / boot / rootfs / USB）
     runs-on: ubuntu-24.04
     needs: [kernel, rootfs]
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: 安装镜像工具
@@ -183,6 +183,11 @@ jobs:
             out/e11-ubuntu-gpt.bin
             out/e11-boot.ext4.zst
             out/e11-ubuntu-from32mb.img.zst
+            out/e11-ubuntu-usb.img.zst
+            out/e11-ubuntu-usb.img.zst.sha256
+            out/usb-boot.cmd
+            out/usb-boot.scr
+            out/usb-image-manifest.txt
             out/boot.cmd
             out/boot.scr
             out/fnEnv.txt
@@ -258,6 +263,11 @@ jobs:
           cp release-download/e11-image/e11-ubuntu-gpt.bin release-assets/
           cp release-download/e11-image/e11-boot.ext4.zst release-assets/
           cp release-download/e11-image/e11-ubuntu-from32mb.img.zst release-assets/
+          cp release-download/e11-image/e11-ubuntu-usb.img.zst release-assets/
+          cp release-download/e11-image/e11-ubuntu-usb.img.zst.sha256 release-assets/
+          cp release-download/e11-image/usb-boot.cmd release-assets/
+          cp release-download/e11-image/usb-boot.scr release-assets/
+          cp release-download/e11-image/usb-image-manifest.txt release-assets/
           cp release-download/e11-image/boot.cmd release-assets/
           cp release-download/e11-image/boot.scr release-assets/
           cp release-download/e11-image/fnEnv.txt release-assets/
@@ -273,6 +283,30 @@ jobs:
           cp release-download/e11-kernel/rk3566-e11.roundtrip.dts release-assets/
           cp release-download/e11-rootfs/ubuntu-rootfs.tar.zst release-assets/
           cp release-download/e11-rootfs/rootfs-manifest.txt release-assets/
+          # Windows U 盘烧录工具包（ps1 图形界面脚本 + 官方 zstd.exe v1.5.6 win64）
+          ZSTD_URL="https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-v1.5.6-win64.zip"
+          ZSTD_SHA256="7b4eff6719990e38aca93a4844c2e86a1935090625c4611f7e89675e999c56cc"
+          curl -fsSL --retry 3 -o /tmp/zstd-win64.zip "$ZSTD_URL"
+          echo "$ZSTD_SHA256  /tmp/zstd-win64.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import os, zipfile
+          tag = os.environ['GITHUB_REF_NAME']
+          with zipfile.ZipFile('/tmp/zstd-win64.zip') as z:
+              exes = [n for n in z.namelist() if n.lower().endswith('/zstd.exe')]
+              assert len(exes) == 1, exes
+              zstd_exe = z.read(exes[0])
+          out = 'release-assets/e11-usb-flasher-%s.zip' % tag
+          base = 'e11-usb-flasher'
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              z.write('tools/windows/e11-usb-flasher.ps1', base + '/e11-usb-flasher.ps1')
+              z.write('tools/windows/flash-usb.cmd', base + '/flash-usb.cmd')
+              z.write('tools/windows/README.md', base + '/README.md')
+              z.write('tools/windows/zstd-LICENSE.txt', base + '/zstd-LICENSE.txt')
+              z.write('THIRD-PARTY-NOTICES.md', base + '/THIRD-PARTY-NOTICES.md')
+              z.writestr(base + '/zstd.exe', zstd_exe)
+          print('built Windows flasher package:', out)
+          PY
+          python3 -m zipfile -l "release-assets/e11-usb-flasher-${TAG}.zip"
           # 仓库内置的成品引导区镜像（原厂安卓机首次转换用，写 0x00000040）
           (cd bootloader && sha256sum -c cx3566z_boot_0x40_to_32mb.bin.sha256)
           cp bootloader/cx3566z_boot_0x40_to_32mb.bin release-assets/

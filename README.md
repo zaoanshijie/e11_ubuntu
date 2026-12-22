@@ -8,13 +8,15 @@
 默认沿用设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`，不重编、不改写），只替换 **GPT 分区表 + 内核 Image + 设备树 DTB + Ubuntu rootfs**。
 另提供**实验性的 U-Boot 源码重建**（`radxa/u-boot` 2017.09 + `rkbin` 固定提交，CI 产出 `e11-uboot` artifact，尚未实机验证），并已加入 U-Boot 控制台日志 UDP 组播镜像（固定 `239.255.77.77:47777`）、E11 GMAC1 配置、U 盘优先启动（`usb0`→`mmc0`，补齐 E11 USB 供电）与设备无关的 `boot.scr`，见 [`uboot/README.md`](uboot/README.md) 与 [`uboot/usbboot/README.md`](uboot/usbboot/README.md)。
 
+**桌面与工具（v0.1.2 起）**：rootfs 内置 **LXQt 桌面**（SDDM 自动登录用户 `e11`，X11 下自动旋转 DSI 内屏为横屏）、**SSH 服务端/客户端**（Ubuntu 24.04 `ssh.socket` 套接字激活）、**mmc-utils / nano / vim**，以及网络、存储、串口、输入、音视频、压力/内存测试等排查工具（完整清单见 [`docs/03-实施细则.md`](docs/03-实施细则.md) 阶段 4 与 [`docs/release-notes/v0.1.2.md`](docs/release-notes/v0.1.2.md)）。另提供**自包含可启动 U 盘整盘镜像** `e11-ubuntu-usb.img.zst` 与 **Windows 图形烧录工具**（见 [`tools/windows/README.md`](tools/windows/README.md)）：清空 U 盘后把镜像写入 U 盘即可从 USB 启动完整 Ubuntu + LXQt，不依赖 eMMC。
+
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)（DTS 校验 → 内核/模块 → rootfs → 镜像组装）
 - 文档入口：[`docs/00-索引.md`](docs/00-索引.md)；当前状态：[`docs/02-工程状态.md`](docs/02-工程状态.md)
 - **完整刷机流程**：[`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
 - U-Boot 源码重建（实验性）：[`uboot/README.md`](uboot/README.md)
 
-> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复，**内核启动及后续硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
+> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复。**v0.1.2 新增 LXQt 桌面/诊断工具与 U 盘整盘镜像/Windows 烧录工具，仅完成 CI 构建与静态校验，内核启动、桌面、USB 启动及全部硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
 ---
 
@@ -54,7 +56,7 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 
 ### 1.3 发布版本下载（GitHub Release）
 
-最新预发布（修复 v0.1.0 的 initrd 引导失败）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1>
+上一版预发布（修复 v0.1.0 的 initrd 引导失败）：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1>（最新为 §1.4 的 v0.1.2）
 
 - 构建来源：tag `v0.1.1`（commit `68fe2465`）→ [run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601)，五 job（含 `release`）全绿，19 个资产；**v0.1.0 请勿用于启动**：实机日志显示原版 U-Boot 2017.09 的 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`），v0.1.1 改为加载 mkimage 封装的 `uInitrd`（31,951,333 B）。
 - **直接刷机**用：`e11-ubuntu-gpt.bin`、`e11-ubuntu-from32mb.img.zst`（解压为 `.img`）；只修复/更新 boot 分区用 `e11-boot.ext4.zst`（解压后写 `0x00010000`，380 MiB）。
@@ -65,6 +67,18 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 - 刷入步骤见下文 §3.3 与 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §0（最短路径）/ §3–§9（完整流程）。**刷机前必须全盘备份；首启会格式化 p3 数据分区。**
 
 > 原厂安卓机首次转换还需把 Release 内的 `cx3566z_boot_0x40_to_32mb.bin` 写到 `0x00000040`；已有 fnOS 引导的机器不写引导区。完整三行地址、Loader/Maskrom 进入方法、备份与首启检查见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)。
+
+### 1.4 最新预发布 Release（v0.1.2：LXQt 桌面 + 排查工具 + Windows 烧录工具）
+
+Release 页面：<https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.2>（预发布，未实机验证）。主要新增：
+
+- **桌面**：LXQt + SDDM 自动登录（用户 `e11` / 初始口令 `e11`）；X11 下 `/etc/xdg/autostart/e11-display-rotate.desktop` 自动把 DSI 内屏旋转为横屏（匹配 `fbcon=rotate:3`）；中文字体 `fonts-wqy-microhei`。
+- **桌面之外的工具**：`mmc-utils`、`openssh-server` + `openssh-client`（`ssh.socket` 启用）、`nano`/`vim-tiny`、`htop`、`tmux`、`screen`、`strace`/`ltrace`/`lsof`、`tcpdump`/`iperf3`/`socat`/`netcat`/`dnsutils`/`mtr-tiny`、`gdisk`/`parted`/`dosfstools`/`exfatprogs`/`smartmontools`/`hdparm`/`nvme-cli`/`lsscsi`/`fio`、`i2c-tools`/`gpiod`/`evtest`/`libinput-tools`/`v4l-utils`/`alsa-utils`/`picocom`/`minicom`/`bluetooth`、`mpv`/`ffmpeg`、`python3`/`python3-serial`/`git`/`jq`/`zip`/`unzip`/`rsync`、`xinput`/`xrandr`/`wmctrl`/`xdotool` 等。
+- **U 盘整盘镜像**：`e11-ubuntu-usb.img.zst`（解压 11,205,083,136 B = 10,686 MiB）——独立 GPT + p1 boot 380 MiB + p2 rootfs 10,304 MiB，默认 `root=PARTUUID=0e110012-0000-4000-8000-e11b00a00002`、`/etc/fstab` 根卷标 `e11rootusb`，不与 eMMC 冲突；插 U 盘优先从 USB 启动完整系统。
+- **Windows 烧录工具**：`e11-usb-flasher-v0.1.2.zip`（内含 `flash-usb.cmd`、`e11-usb-flasher.ps1`、`README.md`、`zstd.exe` v1.5.6 win64 与许可证）——仅列出 USB 磁盘、清空所选 U 盘后流式解压写入镜像、支持 `.sha256` 校验与可选回读校验，写完将 U 盘设为脱机。详见 [`tools/windows/README.md`](tools/windows/README.md)。
+- 既有 eMMC 刷机资产与三区布局不变：仍按 §1.2 / §3.3 刷 `e11-ubuntu-gpt.bin`（`0x00000000`）与新的 `e11-ubuntu-from32mb.img.zst`（`0x00010000`）；原厂安卓机首次转换再加 `cx3566z_boot_0x40_to_32mb.bin`（`0x00000040`）。
+
+**校验和以 Release 资产 `e11-ubuntu-v0.1.2-sha256sums.txt` 为准；未实机刷写/启动验证。**
 
 ## 2. 仓库结构
 
@@ -81,8 +95,9 @@ scripts/
   build-kernel.sh             取源码 → 打 DTS/配置 → 编 Image/DTB/modules → 打包
   build-rootfs.sh             Ubuntu Base 24.04.5 → chroot 装包 → rootfs tar.zst
   build-image.sh              注入模块/initramfs/数据分区初始化 → boot.ext4 / rootfs.ext4 / 三区 GPT / 合并镜像
-rootfs/setup-rootfs.sh        chroot 内安装与系统配置（账号、SSH、网络、串口控制台、e11-data-init 使能）
-rootfs/overlay/               覆盖进 rootfs 的文件（fstab、e11-data-init 脚本与 systemd 服务）
+rootfs/setup-rootfs.sh        chroot 内安装与系统配置（LXQt/SDDM 自动登录、SSH socket、账号/组、网络、串口控制台、e11-data-init 使能、诊断工具集）
+rootfs/overlay/               覆盖进 rootfs 的文件（fstab、e11-data-init 脚本与服务、LXQt 显示旋转自启动）
+tools/windows/                Windows U 盘烧录工具：图形界面脚本 e11-usb-flasher.ps1、flash-usb.cmd、README（Release 打包时附带 zstd.exe）
 drivers/                      旧仓库实测驱动源码：panel / audio / camera / wifi 说明
 docs/                         工程说明、状态、实施细则、移植指南、硬件基线、构建产物、验证回退、分区与刷机流程
 THIRD-PARTY-NOTICES.md        上游来源与许可证说明
@@ -133,6 +148,10 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 5. **首启**：拔 Type-C，接 HDMI/网线/12V；串口 `ttyS2 1500000 8N1`；等待启动后 `e11` / `e11` 登录并立即 `passwd` 改密；核对 `uname -r`、`lsblk`、`df -h / /data`、`ip -br addr`。
 
+### 3.4 U 盘启动（完整 U 盘系统镜像，v0.1.2）
+
+不写 eMMC 也能测试：下载 Release 的 `e11-ubuntu-usb.img.zst` + `e11-usb-flasher-v0.1.2.zip` → Windows 解压工具包并运行 `flash-usb.cmd`（管理员）→ 选择镜像与目标 U 盘（≥ 16 GB 推荐；解压后 10,686 MiB）→ 勾选确认并写入；或 Linux 下 `zstd -d -f e11-ubuntu-usb.img.zst -o e11-ubuntu-usb.img && sudo dd if=e11-ubuntu-usb.img of=/dev/sdX bs=4M status=progress conv=fsync`。插 E11 蓝色 USB-A 口上电，U-Boot 默认先试 `usb0`，随后串口出现 `starting USB...` → `Found U-Boot script /boot.scr`，进入 Ubuntu + LXQt（自动登录 `e11`，SSH 可用）。细节与限制见 [`tools/windows/README.md`](tools/windows/README.md) 与 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §6.4/§6.5。
+
 ## 4. 当前状态（2026-12-22）
 
 **实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布（[run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601) 五 job 全绿，19 资产），待实机复测内核启动。**
@@ -146,6 +165,8 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 | GitHub Actions 工作流（dtb → kernel → rootfs → image；并行 uboot） | ✅ 全绿（run 50780302969；uboot job 见 run 50960808460） |
 | U-Boot 源码重建（vendor 2017.09，实验性，含 netlog 组播日志 / E11 gmac1 / usbboot） | ✅ CI 构建通过（run `51001986838`）；❌ 未实机刷写 | `idbloader.img` 301,056 B、`u-boot.itb` 1,684,480 B（FIT `rk3568-radxa-e25`，inline）、blob 33,521,664 B（sha `97dfb1aa…f6417a3f`）；详见 `uboot/README.md` |
 | U 盘优先启动（成品 `usb0` 优先；自建 U-Boot 补 `usb0 mmc1 mmc0` + E11 USB 供电，`boot.scr` 设备无关） | 🟡 本地构建/静态校验通过；❌ 未实机验证 | `boot.scr` 2,349 B；DTB 159 节点、6 个供电节点/GPIO/pinctrl 引用有效；见 `uboot/usbboot/README.md` |
+| LXQt 桌面 + 排查工具集（SSH/串口/网络/存储/音视频/输入/mmc-utils/nano 等） | ✅ CI 构建通过；❌ 未实机验证 | SDDM 自动登录 `e11`（session `lxqt`）、`ssh.socket` 启用、DSI 自动旋转自启动；包清单见 `rootfs/setup-rootfs.sh` 与 Release `rootfs-manifest.txt` |
+| U 盘整盘镜像 `e11-ubuntu-usb.img.zst` + Windows 烧录工具 | ✅ CI 构建/静态校验通过；❌ 未实机启动 | 解压 11,205,083,136 B；独立 GPT/PARTUUID，`root=PARTUUID=0e110012-…`，根卷标 `e11rootusb`；工具见 `tools/windows/README.md` |
 | 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | ✅ 镜像/rootfs 构建验证；`/data` 初始化未实机运行 |
 | 构建产物 | ✅ `Image` 51,771,904 B / 1,444 模块；DTB 136,219 B；rootfs 228 包；`e11-ubuntu-gpt.bin` 17,408 B；合并镜像 10,700 MiB（zst 199 MB） |
 | 实机首次上电（U-Boot 读取 boot.scr / Image / DTB） | ✅ 已到达 U-Boot（v0.1.0 日志） |

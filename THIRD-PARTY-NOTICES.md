@@ -13,5 +13,6 @@
 | RTL8822ES WiFi 驱动 | `https://github.com/Cohen0415/rtl8822cs-driver` | 文档记录分支 `RTL8822ES_RTL8822CS-VE_WiFi_linux_v6.1-20260513` | Realtek 官方许可（随源码） | **不随本仓库分发**；需按 `drivers/wifi/README.md` 自行获取并打 6.18 补丁 |
 | 成品引导区镜像 | 旧 E11 项目 `yuanyiHY/AIUniBOX-E11-fnos` 的 `images/cx3566z_boot_0x40_to_32mb.bin` | SHA256 `ae9e311a19c97bc8cfccbc5084186f3d395f72e03dc0769bc52a625215347d53`（32 MiB） | 原厂/上游（含 Rockchip Loader 与 U-Boot，U-Boot 为 GPL-2.0 等） | 与上游 `ophub/u-boot` `cx3566-z` 的 `idbloader` + `u-boot.itb` 一致；仅原厂安卓机首次转换写 `0x00000040`，本仓库不修改 |
 | Ubuntu / systemd / 其他软件包 | Ubuntu 24.04 仓库 | — | 各自许可证 | 仅通过 apt 安装到 rootfs 镜像 |
+| zstd Windows 工具（Release 附件） | `https://github.com/facebook/zstd/releases/tag/v1.5.6` | `zstd-v1.5.6-win64.zip`（SHA256 `7b4eff6719990e38aca93a4844c2e86a1935090625c4611f7e89675e999c56cc`） | BSD-3-Clause（见 `tools/windows/zstd-LICENSE.txt`） | Release job 下载后打入 `e11-usb-flasher-<tag>.zip`，仅随 Release 分发；不提交二进制到仓库 |
 
 > 若需再分发本仓库构建产物（内核、rootfs、镜像），请一并遵守上述许可证，尤其是 GPL-2.0 对应的源代码提供义务。
