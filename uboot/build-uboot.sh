@@ -82,8 +82,8 @@ if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$
 fi
 tail -n 25 "$WORK/build.log" || true
 
-# 选择 FIT（u-boot.itb）：成品是内联数据布局（data-offset），而 fit/uboot.itb 是 -p 0x1000
-# 的外置数据布局；用 fit/u-boot.its 重新以 `mkimage -E`（不带 -p）生成与成品一致的 FIT
+# 选择 FIT（u-boot.itb）：成品是内联数据布局（data-offset），fit/uboot.itb 是外置数据布局
+# （data-position）；用 fit/u-boot.its 以默认内联模式（不带 -E/-p）重新生成与成品一致的 FIT
 ITS=""
 for f in fit/u-boot.its u-boot.its; do
     if [ -f "$f" ]; then ITS="$f"; break; fi
@@ -92,7 +92,7 @@ if [ -n "$ITS" ]; then
     ITB="$WORK/u-boot-inline.itb"
     # mkimage 的 /incbin/ 路径相对 ITS 所在目录解析；复制到源码根（各 .bin 所在处）再生成
     cp "$ITS" ./u-boot.inline.its
-    if ! ./tools/mkimage -f ./u-boot.inline.its -E "$ITB" >"$WORK/mkimage-its.log" 2>&1; then
+    if ! ./tools/mkimage -f ./u-boot.inline.its "$ITB" >"$WORK/mkimage-its.log" 2>&1; then
         tail -n 20 "$WORK/mkimage-its.log" >&2 || true
         die "mkimage 重新生成内联 FIT 失败（ITS=$ITS）"
     fi
