@@ -52,7 +52,8 @@ bash uboot/build-uboot.sh
 3. `RK3568MINIALL.ini` 默认是 `rk3568_ddr_1560MHz_v1.21.bin`（E25 5V 板配置）；按 E11 实测改为 `rk3566_ddr_1056MHz_v1.21.bin`。
 4. `idbloader.img` 用 U-Boot 自带 `tools/mkimage -n rk3568 -T rksd -d <ddr>:spl/u-boot-spl.bin` 生成（`RKNS` 格式，与成品一致），不使用 `boot_merger` 生成的升级工具格式 loader。
 5. `u-boot.itb` 从 `fit/u-boot.its` 以 `mkimage -f ... -E` 重新生成，得到与成品一致的 inline `data-offset` 布局（`fit/uboot.itb` 是 `-E -p 0x1000` 的 `data-position` 布局，不采用）。
-6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`），并组装 32 MiB 引导区 blob 与 manifest。
+6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`）与 netlog 标记，并组装 32 MiB 引导区 blob 与 manifest。
+7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：把串口控制台输出镜像到固定 UDP 组播 `239.255.77.77:47777`，同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、`tx_delay=0x4f`/`rx_delay=0x25`、`status = "okay"`），否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
 
 ## 4. 产物与布局
 
@@ -87,7 +88,55 @@ FIT 结构与成品一致：配置 `rk3568-radxa-e25`；节点 `uboot`（load `0
 
 两者不是逐字节相同；**功能是否完全等价必须实机验证**。
 
-## 5. 如何刷入（仅实验，风险自负）
+## 5. U-Boot 日志网络镜像（UDP 组播，实验性）
+
+目标：不接串口也能拿到 U-Boot 日志。做法是在 `common/console.c` 的 `putc()` 入口挂钩，把 U-Boot proper 打印的每个字符先写入 32 KiB 环形缓冲；在 `initr_net` 里 `eth_initialize()` 之后启动 GMAC、等待链路，然后把缓冲历史整段补发，之后每遇到换行即时发包。
+
+固定参数（代码内写死，不需要环境变量 / IP / DHCP / ARP）：
+
+| 项 | 值 |
+|---|---|
+| 目的组播 IP | `239.255.77.77` |
+| 目的 UDP 端口 | `47777`（源端口同为 47777） |
+| 目的组播 MAC | `01:00:5e:7f:4d:4d`（IPv4 组播映射，无需 ARP） |
+| 源 IP（仅 IP 头字段） | `192.0.2.1`（TEST-NET-1） |
+| 源 MAC 回退值 | `02:e1:1b:00:00:01`（仅当 U-Boot 没有有效 MAC 时） |
+| 单包最大负载 | 1024 字节（原始文本，无额外协议头） |
+| 接口 | E11 千兆网口（GMAC1 / RGMII，PHY 地址 0） |
+
+### 5.1 覆盖范围与限制
+
+- ✅ **U-Boot proper 的串口输出**：`putc()` 里能看到的全部内容，包括重定位前打印的 `U-Boot 2017.09 ...`、`Model:`、`PreSerial`、`DRAM: 2 GiB`、`Relocation Offset`（放在 `.data` 里，重定位不丢），以及之后的 MMC/USB/PMIC/启动脚本/`Starting kernel` 等。
+- ❌ **SPL / DDR 训练 / BL31 输出**：发生在 U-Boot proper 之前，此时没有网络栈、GMAC 未初始化，闭源 DDR blob 也无法改；这段仍然只能看串口。
+- ❌ **实时性**：链路协商（RGMII 自协商）通常要 1–3 秒，U-Boot 本身只跑不到 1 秒，所以早段日志是“先缓冲、`initr_net` 时一次性补发”，不是逐字实时。U-Boot 启动因此会被拉长约 1–3 秒（未插网线时会等到 PHY 自协商超时后继续启动）。
+- ❌ 没有链路 / 网线未插时不会阻塞启动，日志留在缓冲里；`netlog flush` 命令可重试。若想临时关闭，可在 U-Boot 环境里设置 `e11netlog=0`（已保存的环境变量才会在 `initr_net` 前生效）。
+- ⚠️ GMAC 在 U-Boot 下的引脚/复位/RGMII 延时取自内核 `rk3566-e11.dts`，**尚未在实机验证**；若 PHY 初始化失败，串口会打印 `phy_connect()`/`No link` 等错误，串口行为不受影响。
+
+### 5.2 主机端接收
+
+Linux / Windows 均可用纯 Python 脚本（仓库内 `uboot/netlog/recv.py`）：
+
+```bash
+python3 uboot/netlog/recv.py                 # 打印到终端
+python3 uboot/netlog/recv.py --out uboot.log # 同时追加写入文件
+python3 uboot/netlog/recv.py --timeout 30    # 30 秒无数据退出
+```
+
+也可用 socat（Linux）：
+
+```bash
+socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 - > uboot.log
+```
+
+或 Wireshark 抓包过滤 `udp.port == 47777`（网卡需要能收到组播；跨交换机时确认 IGMP snooping/组播转发开启，或直接用抓包口）。
+
+### 5.3 构建侧实现位置
+
+- `uboot/netlog/e11_netlog.c`、`uboot/netlog/e11_netlog.h`：环形缓冲、组播发送、`netlog flush` 命令（`netlog` 无参数打印当前状态）。
+- `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `CONFIG_E11_NETLOG=y`）、`drivers/misc/{Kconfig,Makefile}`、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）。
+- `uboot/pack_uboot.py` 校验 `u-boot.itb` 内包含 `e11netlog` 字符串，防止补丁被静默丢弃。
+
+## 6. 如何刷入（仅实验，风险自负）
 
 前置条件：
 
@@ -102,11 +151,12 @@ FIT 结构与成品一致：配置 `rk3568-radxa-e25`；节点 `uboot`（load `0
 2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）。
 3. RKDevTool 仅加一行：地址 `0x00000040`，文件 `e11-uboot-0x40_to_32mb.bin`，名字如 `uboot`，勾选并启用「强制按地址写」；不要勾其他行。
 4. 执行并等待完成，重启观察串口（`ttyS2 1500000 8N1`）。
-5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → 读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。
+5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → `Net:   eth0: ethernet@fe010000` → 读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。同时在主机运行 `python3 uboot/netlog/recv.py` 应能收到 U-Boot proper 的完整文本日志（含重定位前的 banner/DRAM 行）。
 6. 若失败：用 Maskrom 写回成品 `bootloader/cx3566z_boot_0x40_to_32mb.bin` 到 `0x00000040`；再不行按 `docs/08-分区与刷机流程.md` §5.2/§9 处理。
 
-## 6. 后续可选方向（未做）
+## 7. 后续可选方向（未做）
 
-- 把 `rk3568-radxa-e25` 替换为 E11 自有 DTS（`Model: AIUniBOX E11`、串口/网络/LED 等），避免 U-Boot 自检找不到 E25 的 PMIC 外设。
-- 打开 netconsole，或在 U-Boot 中直接支持裸 `initrd.img`（当前仍沿用 `uInitrd`）。
+- 把 `rk3568-radxa-e25` 替换为 E11 自有 DTS（`Model: AIUniBOX E11`、串口/网络/LED 等），避免 U-Boot 自检找不到 E25 的 PMIC 外设；当前 netlog 只对 `gmac1` 做了 E11 覆盖。
+- 在 U-Boot 中直接支持裸 `initrd.img`（当前仍沿用 `uInitrd`）。
 - 增加 U-Boot 环境变量默认值（固定 `bootcmd` 为读取 p1 `/boot.scr`，减少当前 stock 流程里先尝试 Android/FIT 分区的等待与报错）。
+- 让 netlog 支持 SPL 阶段（需要把 DDR 训练 blob 换成自定义实现，不现实）；实机验证 netlog 与 GMAC RGMII 参数。

@@ -205,7 +205,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bison flex bc libssl-dev libncurses-dev \
             device-tree-compiler gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-            python3 git curl ca-certificates
+            python3 git curl ca-certificates patch
       - name: 编译 U-Boot 并组装引导区镜像
         run: bash uboot/build-uboot.sh
       - name: 产物校验与摘要

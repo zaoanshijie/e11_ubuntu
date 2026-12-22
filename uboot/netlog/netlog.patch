@@ -1,0 +1,118 @@
+diff -ruN a/arch/arm/dts/rk3568-radxa-cm3i.dtsi b/arch/arm/dts/rk3568-radxa-cm3i.dtsi
+--- a/arch/arm/dts/rk3568-radxa-cm3i.dtsi	2026-12-22 10:58:31.343244800 +0800
++++ b/arch/arm/dts/rk3568-radxa-cm3i.dtsi	2026-12-22 10:58:38.077649400 +0800
+@@ -50,7 +50,8 @@
+ 	phy-mode = "rgmii";
+ 	clock_in_out = "output";
+ 
+-	snps,reset-gpio = <&gpio4 RK_PC3 GPIO_ACTIVE_LOW>;
++	/* AIUniBOX E11: PHY reset on GPIO4_C2 (see kernel rk3566-e11.dts) */
++	snps,reset-gpio = <&gpio4 RK_PC2 GPIO_ACTIVE_LOW>;
+ 	snps,reset-active-low;
+ 	/* Reset time is 20ms, 100ms for rtl8211f */
+ 	snps,reset-delays-us = <0 20000 100000>;
+@@ -60,17 +61,18 @@
+ 	assigned-clock-rates = <0>, <125000000>;
+ 
+ 	pinctrl-names = "default";
+-	pinctrl-0 = <&gmac1m1_miim
+-		     &gmac1m1_tx_bus2
+-		     &gmac1m1_rx_bus2
+-		     &gmac1m1_rgmii_clk
+-		     &gmac1m1_rgmii_bus>;
++	/* AIUniBOX E11: GMAC1 uses the m0 pin group */
++	pinctrl-0 = <&gmac1m0_miim
++		     &gmac1m0_tx_bus2
++		     &gmac1m0_rx_bus2
++		     &gmac1m0_rgmii_clk
++		     &gmac1m0_rgmii_bus>;
+ 
+-	tx_delay = <0x44>;
+-	rx_delay = <0x26>;
++	tx_delay = <0x4f>;
++	rx_delay = <0x25>;
+ 
+ 	phy-handle = <&rgmii_phy1>;
+-	status = "disabled";
++	status = "okay";
+ };
+ 
+ &mdio1 {
+diff -ruN a/common/board_r.c b/common/board_r.c
+--- a/common/board_r.c	2026-12-22 10:58:30.757248200 +0800
++++ b/common/board_r.c	2026-12-22 10:58:38.071127600 +0800
+@@ -60,6 +60,7 @@
+ #include <bidram.h>
+ #include <boot_rkimg.h>
+ #include <mtd_blk.h>
++#include <e11_netlog.h>
+ #if defined(CONFIG_GPIO_HOG)
+ #include <asm/gpio.h>
+ #endif
+@@ -726,6 +727,7 @@
+ {
+ 	puts("Net:   ");
+ 	eth_initialize();
++	e11_netlog_net_ready();
+ #if defined(CONFIG_RESET_PHY_R)
+ 	debug("Reset Ethernet PHY\n");
+ 	reset_phy();
+diff -ruN a/common/console.c b/common/console.c
+--- a/common/console.c	2026-12-22 10:58:30.610252200 +0800
++++ b/common/console.c	2026-12-22 10:58:38.070131000 +0800
+@@ -20,6 +20,7 @@
+ #include <environment.h>
+ #include <watchdog.h>
+ #include <vsprintf.h>
++#include <e11_netlog.h>
+ 
+ #ifdef CONFIG_PSTORE
+ #include <asm/arch/pstore.h>
+@@ -520,6 +521,9 @@
+ 	if (!gd || gd->flags & GD_FLG_DISABLE_CONSOLE)
+ 		return;
+ 
++	/* E11: mirror every console character into the netlog ring buffer */
++	e11_netlog_putc((int)(unsigned char)c);
++
+ #ifdef CONFIG_PSTORE
+ 	putc_to_ram(c);
+ #endif
+diff -ruN a/configs/radxa-e25-rk3568_defconfig b/configs/radxa-e25-rk3568_defconfig
+--- a/configs/radxa-e25-rk3568_defconfig	2026-12-22 10:58:30.902025300 +0800
++++ b/configs/radxa-e25-rk3568_defconfig	2026-12-22 10:58:38.071127600 +0800
+@@ -229,3 +229,5 @@
+ CONFIG_OPTEE_CLIENT=y
+ CONFIG_OPTEE_V2=y
+ CONFIG_OPTEE_ALWAYS_USE_SECURITY_PARTITION=y
++CONFIG_CMD_NET=y
++CONFIG_E11_NETLOG=y
+diff -ruN a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig	2026-12-22 10:58:31.196090200 +0800
++++ b/drivers/misc/Kconfig	2026-12-22 10:58:38.075648400 +0800
+@@ -304,4 +304,14 @@
+ endif
+ 
+ 
++config E11_NETLOG
++	bool "E11 U-Boot console log mirror over UDP multicast"
++	depends on NET
++	help
++	  Mirror every character printed by U-Boot proper to the fixed IPv4
++	  multicast group 239.255.77.77:47777.  Output printed before the
++	  network device is started is buffered in a 32 KiB ring buffer and
++	  replayed once the Ethernet link is up.  SPL / DDR / BL31 output is
++	  not covered.
++
+ endmenu
+diff -ruN a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile	2026-12-22 10:58:31.047617400 +0800
++++ b/drivers/misc/Makefile	2026-12-22 10:58:38.072639500 +0800
+@@ -52,6 +52,7 @@
+ obj-$(CONFIG_FSL_DEVICE_DISABLE) += fsl_devdis.o
+ obj-$(CONFIG_WINBOND_W83627) += winbond_w83627.o
+ obj-$(CONFIG_QFW) += qfw.o
++obj-$(CONFIG_E11_NETLOG) += e11_netlog.o
+ obj-$(CONFIG_ROCKCHIP_EFUSE) += rockchip-efuse.o
+ obj-$(CONFIG_ROCKCHIP_OTP) += rockchip-otp.o
+ 

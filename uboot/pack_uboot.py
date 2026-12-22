@@ -83,6 +83,8 @@ def main() -> None:
         raise SystemExit("u-boot.itb 缺少 FIT 配置 rk3568-radxa-e25")
     if b"v1.44" not in itb:
         raise SystemExit("u-boot.itb 未包含 BL31 v1.44（rkbin 版本不符）")
+    if b"e11netlog" not in itb:
+        raise SystemExit("u-boot.itb 未包含 E11 netlog 模块（CONFIG_E11_NETLOG）")
     if b"v1.21" not in idb or b"2d653b3476" not in idb:
         raise SystemExit("idbloader 未包含预期的 DDR v1.21-2d653b3476")
     if len(idb) > ITB_OFFSET:
@@ -112,6 +114,8 @@ def main() -> None:
         f"ddr_blob={args.ddr_blob}",
         f"bl31_elf={args.bl31_elf}",
         "fit_config=rk3568-radxa-e25",
+        "netlog_mcast=239.255.77.77:47777 (UDP, mac 01:00:5e:7f:4d:4d)",
+        "gmac_dts=e11-gmac1 (rgmii, m0, rst gpio4_c2, tx_delay=0x4f, rx_delay=0x25)",
         "layout=idb@abs_0x40+itb@abs_0x800000",
         f"idbloader_offset_in_blob=0x000000",
         f"uboot_itb_offset_in_blob=0x{ITB_OFFSET:x}",

@@ -24,7 +24,7 @@ BL31_ELF="rk3568_bl31_v1.44.elf"
 log() { echo "[build-uboot] $*"; }
 die() { echo "[build-uboot] ERROR: $*" >&2; exit 1; }
 
-for tool in "${CROSS_COMPILE}gcc" git curl tar python3 sed; do
+for tool in "${CROSS_COMPILE}gcc" "${CROSS_COMPILE}nm" git curl tar python3 sed patch; do
     command -v "$tool" >/dev/null 2>&1 || die "缺少构建工具: $tool"
 done
 
@@ -70,6 +70,14 @@ grep -q "FlashData=bin/rk35/${DDR_BIN}" "$WORK/rkbin/RKBOOT/RK3568MINIALL.ini" \
     || die "RK3568MINIALL.ini 未切换到 ${DDR_BIN}"
 
 cd "$WORK/u-boot"
+# E11 网络日志：串口控制台输出镜像到 UDP 组播 239.255.77.77:47777。
+# 同时把 gmac1 从 Radxa CM3I/E25 的配置改成 E11 实际值（GPIO4_C2 复位、m0 引脚组、RGMII 延时）
+log "应用 E11 netlog 补丁（239.255.77.77:47777）与 E11 GMAC DTS"
+cp "$ROOT/uboot/netlog/e11_netlog.c" drivers/misc/e11_netlog.c
+mkdir -p include
+cp "$ROOT/uboot/netlog/e11_netlog.h" include/e11_netlog.h
+patch -p1 --forward < "$ROOT/uboot/netlog/netlog.patch" \
+    || die "netlog 补丁应用失败（radxa/u-boot commit 可能已变化）"
 # vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
 export KCFLAGS="${KCFLAGS:--Wno-error}"
 log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
@@ -81,6 +89,11 @@ if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$
     die "U-Boot 编译失败，完整日志: $WORK/build.log"
 fi
 tail -n 25 "$WORK/build.log" || true
+
+grep -q '^CONFIG_E11_NETLOG=y$' .config || die "CONFIG_E11_NETLOG 未启用（检查 Kconfig/defconfig 补丁）"
+"${CROSS_COMPILE}nm" u-boot | grep -q ' e11_netlog_net_ready$' \
+    || die "u-boot 未链接 e11_netlog（CONFIG_E11_NETLOG 被静默丢弃？）"
+log "netlog 模块已编译进 u-boot"
 
 # 选择 FIT（u-boot.itb）：成品是 data-offset 布局（数据紧随 FIT 结构，-E 但不带 -p）；
 # fit/uboot.itb 是 -E -p 0x1000 的 data-position 布局，与成品不一致
