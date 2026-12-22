@@ -5,12 +5,14 @@
 **AIUniBOX E11（RK3566 / 2GB LPDDR4 / 32GB eMMC）主线 Linux 6.18 + Ubuntu 24.04 arm64 工程**
 
 本仓库把「主线 6.18 内核 + Ubuntu Base 24.04 rootfs」方案落成可自动构建、可产物校验、可刷机回退的工程框架：
-不改动设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`），只替换 **GPT 分区表 + 内核 Image + 设备树 DTB + Ubuntu rootfs**。
+默认沿用设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`，不重编、不改写），只替换 **GPT 分区表 + 内核 Image + 设备树 DTB + Ubuntu rootfs**。
+另提供**实验性的 U-Boot 源码重建**（`radxa/u-boot` 2017.09 + `rkbin` 固定提交，CI 产出 `e11-uboot` artifact，尚未实机验证），见 [`uboot/README.md`](uboot/README.md)。
 
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)（DTS 校验 → 内核/模块 → rootfs → 镜像组装）
 - 文档入口：[`docs/00-索引.md`](docs/00-索引.md)；当前状态：[`docs/02-工程状态.md`](docs/02-工程状态.md)
 - **完整刷机流程**：[`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
+- U-Boot 源码重建（实验性）：[`uboot/README.md`](uboot/README.md)
 
 > **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复，**内核启动及后续硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
@@ -67,8 +69,9 @@ GPT 与 fnOS 使用相同的整盘扇区几何（总 61,194,240 扇区 = 29.18 G
 ## 2. 仓库结构
 
 ```
-.github/workflows/build.yml   CI：dtb → kernel → rootfs → image（tag v* 追加 release）
+.github/workflows/build.yml   CI：dtb → kernel → rootfs → image，并行 uboot 源码编译（tag v* 追加 release）
 bootloader/                   成品引导区镜像（cx3566z_boot_0x40_to_32mb.bin，仅原厂安卓机首次转换用）
+uboot/                        U-Boot 源码重建（build-uboot.sh / pack_uboot.py / README，实验性）
 configs/e11.config            E11 内核配置片段（叠加 arm64 defconfig）
 dts/rk3566-e11.dts            从上游 rk3566-cx3566-z.dts 派生的 E11 设备树
 boot/boot.cmd.in, fnEnv.txt   U-Boot 启动脚本模板与环境变量
@@ -95,6 +98,7 @@ THIRD-PARTY-NOTICES.md        上游来源与许可证说明
 | `e11-kernel` | `e11-kernel-6.18.70.tar.zst`（Image、DTB、System.map、config、modules） |
 | `e11-rootfs` | `ubuntu-rootfs.tar.zst`、`rootfs-manifest.txt` |
 | `e11-image` | GPT、boot 镜像、合并镜像、启动脚本、manifest、校验和（**刷机用**） |
+| `e11-uboot` | 源码构建的引导区（实验性，**未实机验证**）：`idbloader.img`、`u-boot.itb`、`e11-uboot-0x40_to_32mb.bin`、manifest |
 
 ### 3.2 本地复现（Ubuntu 24.04 x86_64 + sudo）
 
@@ -127,14 +131,16 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 
 5. **首启**：拔 Type-C，接 HDMI/网线/12V；串口 `ttyS2 1500000 8N1`；等待启动后 `e11` / `e11` 登录并立即 `passwd` 改密；核对 `uname -r`、`lsblk`、`df -h / /data`、`ip -br addr`。
 
-## 4. 当前状态（2026-12-21）
+## 4. 当前状态（2026-12-22）
 
 **实机首启日志（v0.1.0）已到达 U-Boot 并成功从 p1 读取 `boot.scr`/`fnEnv.txt`/`Image`/`dtb`（大小与 Release 一致），失败点为 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）。修复版 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 将 initrd 封装为 `uInitrd` 并重新构建发布（[run 50837031601](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50837031601) 五 job 全绿，19 资产），待实机复测内核启动。**
+**U-Boot 源码重建已在 CI 跑通（[run 50955566920](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/50955566920)，commit `4f355ef`，job `U-Boot 源码编译`）：`radxa/u-boot` 2017.09 + `rkbin`（DDR v1.21 / BL31 v1.44）产出 `e11-uboot-0x40_to_32mb.bin`（33,521,664 B，sha256 `ef3ff2eb…fa9760`）；仅完成构建与结构校验，未实机刷写。**
 
 | 项 | 状态 |
 |---|---|
 | 工程文档（说明 / 实施细则 / 移植 / 状态 / 基线 / 构建 / 验证回退 / 分区与刷机流程） | ✅ 完成 |
-| GitHub Actions 工作流（dtb → kernel → rootfs → image） | ✅ 全绿（run 50780302969） |
+| GitHub Actions 工作流（dtb → kernel → rootfs → image；并行 uboot） | ✅ 全绿（run 50780302969；uboot job 见 run 50955566920） |
+| U-Boot 源码重建（vendor 2017.09，实验性） | ✅ CI 构建通过；❌ 未实机刷写 | `idbloader.img` 301,056 B、`u-boot.itb` 1,648,128 B（FIT `rk3568-radxa-e25`，inline）、blob 33,521,664 B；详见 `uboot/README.md` |
 | 三区 GPT（p1 boot 380 MiB / p2 root 10,304 MiB / p3 data 19,146 MiB）与 `e11-data-init` 首启初始化 | ✅ 镜像/rootfs 构建验证；`/data` 初始化未实机运行 |
 | 构建产物 | ✅ `Image` 51,771,904 B / 1,444 模块；DTB 136,219 B；rootfs 228 包；`e11-ubuntu-gpt.bin` 17,408 B；合并镜像 10,700 MiB（zst 199 MB） |
 | 实机首次上电（U-Boot 读取 boot.scr / Image / DTB） | ✅ 已到达 U-Boot（v0.1.0 日志） |
