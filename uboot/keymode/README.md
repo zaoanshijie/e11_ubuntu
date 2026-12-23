@@ -87,3 +87,15 @@ volumedown-key {
 | `uboot/keymode/keymode.patch` | 修改 `rk3568-radxa-e25.dts`（`volumedown-key`）与 `boot_rkimg.c`（`KEY_VOLUMEDOWN` → `rbrom`） |
 | `uboot/build-uboot.sh` | 应用 `keymode.patch` 并做源码/二进制校验 |
 | `uboot/pack_uboot.py` | 校验 `u-boot.itb` 含 `volumedown-key` 与 `download key (VOL-) pressed`，写 manifest |
+
+## CI 构建验证（2026-12-23，run `51258550865`，commit `ae06caa`）
+
+`U-Boot 源码编译（vendor 2017.09）` job 通过（其余内核/rootfs/image job 当时仍在运行）。下载 artifact `e11-uboot` 静态核对：
+
+- `u-boot.itb` 1,649,664 B，SHA256 `752fe9ab03df8416ab21a67efda79fd27abf6182ac0783c70b0f43c459846fd1`
+- `e11-uboot-0x40_to_32mb.bin` 33,521,664 B，SHA256 `1c11bd1650b92a1d4d0626715ba11ffc3058d2ea4c4faf1e011009260a6da871`
+- `idbloader.img` 301,056 B，SHA256 `c7f153b3d5edc54a91b3181045374974f964dbf951e40c5bb1ccc463bda39edf`
+- FIT 内 U-Boot DTB 解析：`/adc-keys/volumeup-key` 为 `linux,code=115`、`press-threshold-microvolt=9`（未改）；新增 `/adc-keys/volumedown-key` 为 `linux,code=114`、`press-threshold-microvolt=297500`、`u-boot,dm-spl`、`label="volume down"`。
+- 字符串检查：`volumedown-key` 1 次、`download key (VOL-) pressed` 1 次；`boot_targets=usb0 mmc1 mmc0`、`e11_vcc5v0_host` 保留；`e11netlog` 0 次（netlog 默认关闭）；`uboot-manifest.txt` 含 `keymode=VOL+ -> Loader (Rockusb); VOL- -> Maskrom (rbrom)`。
+
+**仍未实机刷写/按键验证。**
