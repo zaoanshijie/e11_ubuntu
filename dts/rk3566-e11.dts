@@ -588,62 +588,15 @@
 	};
 };
 
+/*
+ * Stock DTB and the verified E11 fnOS DTB both disable i2c@fe5a0000
+ * (only a disabled goodix,gt1x@14 child exists in stock; touchscreen
+ * driver is not ported/verified).  CX3566-Z's gt9xx/ilitek/at24/at8563
+ * devices are not present on E11 and must not be probed here (at8563
+ * would be misbound as an RTC; E11 has no hardware RTC).
+ */
 &i2c1 {
-	status = "okay";
-
-	gt9xx@14 {
-		compatible = "goodix,gt9xx";
-		reg = <0x14>;
-		status = "okay";
-		touchscreen-max-id = <11>;
-		touchscreen-size-x = <0>;
-		touchscreen-size-y = <0>;
-		touchscreen-max-w = <512>;
-		touchscreen-max-p = <512>;
-		goodix,slide-wakeup = <0>;
-		goodix,type-a-report = <0>;
-		goodix,driver-send-cfg = <0>;
-		goodix,resume-in-workqueue = <0>;
-		goodix,int-sync = <1>;
-		goodix,swap-x2y = <0>;
-		goodix,reverse-x = <0>;
-		goodix,reverse-y = <0>;
-		goodix,esd-protect = <1>;
-		goodix,auto-update-cfg = <0>;
-		goodix,power-off-sleep = <0>;
-		goodix,pen-suppress-finger = <0>;
-		goodix,cfg-group0 = /bits/ 8 <
-			0x53 0xd0 0x02 0x00 0x05 0x05 0xf5 0xd5 0x21 0x48
-			0x2d 0x0f 0x5a 0x41 0x0e 0x05 0x00 0x00 0x32 0x32
-			0x20 0x00 0x05 0x14 0x14 0x1a 0x14 0x8b 0x2b 0x00>;
-	};
-
-	ilitek@41 {
-		compatible = "tchip,ilitek";
-		reg = <0x41>;
-		status = "okay";
-	};
-
-	at24@50 {
-		compatible = "24c32";
-		reg = <0x50>;
-		status = "okay";
-	};
-
-	at8563@51 {
-		compatible = "AnalogTek,AT8563";
-		reg = <0x51>;
-		#clock-cells = <0>;
-		clock-frequency = <32768>;
-		clock-output-names = "AT8563";
-		status = "okay";
-	};
-
-	hynitron@5a {
-		compatible = "hyn,3240";
-		reg = <0x5a>;
-		status = "disabled";
-	};
+	status = "disabled";
 };
 
 &i2c2 {
