@@ -2,6 +2,8 @@
  * E11 U-Boot console log mirror over UDP multicast.
  *
  * - Fixed destination: 239.255.77.77:47777 (UDP), Ethernet 01:00:5e:7f:4d:4d.
+ * - Disabled by default: enabled only when the saved U-Boot environment
+ *   variable e11netlog is 1 / on / yes / y (set E11_NETLOG=1 at build time).
  * - No ARP / DHCP needed: multicast destination is sent directly.
  * - Logs printed before eth is up (banner, DRAM, relocation, MMC, ...) are
  *   kept in a 32 KiB ring buffer and replayed once the link is ready.
@@ -74,15 +76,14 @@ static struct in_addr e11_mcast_ip(void)
 	return ip;
 }
 
-static int e11_netlog_env_disabled(void)
+static int e11_netlog_env_enabled(void)
 {
 	const char *v = env_get("e11netlog");
 
 	if (!v)
 		return 0;
-	if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "no"))
-		return 1;
-	return 0;
+	return !strcmp(v, "1") || !strcmp(v, "on") ||
+	       !strcmp(v, "yes") || !strcmp(v, "y");
 }
 
 void e11_netlog_putc(int c)
@@ -146,7 +147,7 @@ static void e11_netlog_init_and_flush(void)
 	if (l->magic != E11_NETLOG_MAGIC || l->net_ready || l->disabled)
 		return;
 
-	if (e11_netlog_env_disabled()) {
+	if (!e11_netlog_env_enabled()) {
 		l->disabled = 1;
 		l->head = l->tail = l->count = 0;
 		return;
@@ -190,8 +191,9 @@ static int do_netlog(cmd_tbl_t *cmdtp, int flag, int argc,
 		return 0;
 	}
 
-	printf("netlog: %s, %u bytes buffered, %u dropped, dst %u.%u.%u.%u:%u\n",
-	       l->net_ready ? "ready" : "not ready",
+	printf("netlog: %s (%s), %u bytes buffered, %u dropped, dst %u.%u.%u.%u:%u\n",
+	       l->disabled ? "disabled" : (l->net_ready ? "ready" : "not ready"),
+	       e11_netlog_env_enabled() ? "e11netlog=on" : "e11netlog=off",
 	       l->count, l->dropped,
 	       E11_NETLOG_MCAST_A, E11_NETLOG_MCAST_B,
 	       E11_NETLOG_MCAST_C, E11_NETLOG_MCAST_D, E11_NETLOG_PORT);

@@ -52,9 +52,9 @@ bash uboot/build-uboot.sh
 3. `RK3568MINIALL.ini` 默认是 `rk3568_ddr_1560MHz_v1.21.bin`（E25 5V 板配置）；按 E11 实测改为 `rk3566_ddr_1056MHz_v1.21.bin`。
 4. `idbloader.img` 用 U-Boot 自带 `tools/mkimage -n rk3568 -T rksd -d <ddr>:spl/u-boot-spl.bin` 生成（`RKNS` 格式，与成品一致），不使用 `boot_merger` 生成的升级工具格式 loader。
 5. `u-boot.itb` 从 `fit/u-boot.its` 以 `mkimage -f ... -E` 重新生成，得到与成品一致的 inline `data-offset` 布局（`fit/uboot.itb` 是 `-E -p 0x1000` 的 `data-position` 布局，不采用）。
-6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`）与 netlog 标记，并组装 32 MiB 引导区 blob 与 manifest。
-7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：把串口控制台输出镜像到固定 UDP 组播 `239.255.77.77:47777`，同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、**`tx_delay=0x28`/`rx_delay=0x21`**、`vccio5 = vcc_1v8`、`status = "okay"`），`vdd_cpu` 改为 **SYR827@0x40**，并在 `rk3568-u-boot.dtsi` 给 `gmac1m0_*` 节点补 `u-boot,dm-pre-reloc`（否则 U-Boot 裁剪后的 DTB 会丢弃这些节点）；否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
-8. 构建末尾用 `nm u-boot` 检查 `e11_netlog_net_ready` 确实链接进 U-Boot proper，`pack_uboot.py` 再校验 `u-boot.itb` 内包含 `e11netlog` 字符串。注意先把 `nm` 输出写到 `$WORK/u-boot.nm` 再 `grep -q`：`set -o pipefail` 下 `nm u-boot | grep -q` 会因 `grep` 提前退出、`nm` 收到 SIGPIPE（141）而误报“未链接 e11_netlog”（CI 上因输出较短偶然未触发，本地 4 vCPU 构建实测触发并已修复）。
+6. `uboot/pack_uboot.py` 校验 `RKNS` / FIT / `rk3568-radxa-e25` / DDR `v1.21` / BL31 `v1.44` / `data-offset`（无 `data-position`）以及与 `E11_NETLOG` 开关一致的 netlog 标记，并组装 32 MiB 引导区 blob 与 manifest。
+7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：网络日志镜像**默认关闭**（`# CONFIG_E11_NETLOG is not set`），需要时编译期 `E11_NETLOG=1` + 运行期保存 env `e11netlog=1` 才启用，详见 §5；同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、**`tx_delay=0x28`/`rx_delay=0x21`**、`vccio5 = vcc_1v8`、`status = "okay"`），`vdd_cpu` 改为 **SYR827@0x40**，并在 `rk3568-u-boot.dtsi` 给 `gmac1m0_*` 节点补 `u-boot,dm-pre-reloc`（否则 U-Boot 裁剪后的 DTB 会丢弃这些节点）；否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
+8. 编译后按 `E11_NETLOG` 校验：启用时检查 `.config` 含 `CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready` 且 `u-boot.itb` 含 `e11netlog`；默认关闭时三者均不应存在。注意先把 `nm` 输出写到 `$WORK/u-boot.nm` 再 `grep -q`：`set -o pipefail` 下 `nm u-boot | grep -q` 会因 `grep` 提前退出、`nm` 收到 SIGPIPE（141）而误报（CI 上因输出较短偶然未触发，本地 4 vCPU 构建实测触发并已修复）。
 9. 应用 `uboot/usbboot/`（`usbboot.patch`）：默认启动顺序改为 U 盘优先（`boot_targets=usb0 mmc1 mmc0 nvme0 …`），E25 DTS 增加 E11 USB-A 供电节点 `e11_vcc5v0_host`（**GPIO4_C4**，pinctrl bank4 pin20）并禁用 `led-sys`；`build-uboot.sh` / `pack_uboot.py` 校验 `boot_targets=usb0 mmc1 mmc0` 与 `e11_vcc5v0_host` 并拒绝旧错误节点。详见 §6。
 
 > 本地复核（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，经代理）：`bash uboot/build-uboot.sh` 约 **1 分 25 秒**，生成 `idbloader.img` 301,056 B、`u-boot.itb` 1,682,944 B、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B 与 `out/uboot-manifest.txt`（含 netlog/GMAC 行），详见 `docs/06-构建与产物.md` §2.3。哈希随构建时间不同而不同；仍未实机刷写。
@@ -94,13 +94,18 @@ FIT 结构与成品一致：配置 `rk3568-radxa-e25`；节点 `uboot`（load `0
 | `u-boot.itb` | 1,678,848 B（`uboot` 1,398,368 B） | 1,648,128 B → 1,682,944 B（netlog）→ **1,684,480 B**（+usbboot 6 供电节点/2 pinctrl 节点） |
 | FIT 配置 / 布局 / DDR / BL31 | `rk3568-radxa-e25` / `data-offset` / v1.21 / v1.44 | 相同 |
 
-两者不是逐字节相同；**功能是否完全等价必须实机验证**。当前 CI 构建已做静态核验（run `51001986838`）：`CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready`；`u-boot.itb` 含 `e11netlog`、`239.255.77.77`、`boot_targets=usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp`、`e11_vcc5v0_host` 字符串；FIT 内 DTB **159 节点**（netlog 版 149）：`/ethernet@fe010000` 为 `status = "okay"`、`reset-gpio = GPIO4_C2`、`tx_delay=0x4f`/`rx_delay=0x25`，5 个 `pinctrl-0` phandle 全部指向 `gmac1m0-*`；6 个 E11 供电节点 `regulator-fixed`/`regulator-boot-on` 齐全，`gpio` 分别为 gpio0 pin 6（GPIO0_A6）与 gpio3 pin 23/26/27/28/29（GPIO3_C7、GPIO3_D2..D5，flags 0 高有效），pinctrl-0 指向 `e11-vcc5v0-{host,vbus}-en`，`/led-sys` 为 disabled。以上均**未经实机验证**。
+两者不是逐字节相同；**功能是否完全等价必须实机验证**。当前 CI 构建已做静态核验（run `51001986838`）：`CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready`；`u-boot.itb` 含 `e11netlog`、`239.255.77.77`、`boot_targets=usb0 mmc1 mmc0 nvme0 mtd2 mtd1 mtd0 pxe dhcp`、`e11_vcc5v0_host` 字符串；FIT 内 DTB **159 节点**（netlog 版 149）：`/ethernet@fe010000` 为 `status = "okay"`、`reset-gpio = GPIO4_C2`、`tx_delay=0x4f`/`rx_delay=0x25`，5 个 `pinctrl-0` phandle 全部指向 `gmac1m0-*`；6 个 E11 供电节点 `regulator-fixed`/`regulator-boot-on` 齐全，`gpio` 分别为 gpio0 pin 6（GPIO0_A6）与 gpio3 pin 23/26/27/28/29（GPIO3_C7、GPIO3_D2..D5，flags 0 高有效），pinctrl-0 指向 `e11-vcc5v0-{host,vbus}-en`，`/led-sys` 为 disabled。以上均**未经实机验证**；且该段为 2026-12-22 上半日的历史产物（netlog 默认启用、错误 GPIO 供电），现行代码已改为 netlog 默认关闭、GPIO4_C4 供电。
 
-## 5. U-Boot 日志网络镜像（UDP 组播，实验性）
+## 5. U-Boot 日志网络镜像（UDP 组播，实验性，默认关闭）
 
-目标：不接串口也能拿到 U-Boot 日志。做法是在 `common/console.c` 的 `putc()` 入口挂钩，把 U-Boot proper 打印的每个字符先写入 32 KiB 环形缓冲；在 `initr_net` 里 `eth_initialize()` 之后启动 GMAC、等待链路，然后把缓冲历史整段补发，之后每遇到换行即时发包。
+> **配置开关（2026-12-23 起默认关闭）**：网络发串口日志会在 `initr_net` 阶段启动 GMAC 并等待链路，无网线时可能引入 PHY 协商等待。因此改为两层显式开关：
+>
+> 1. **编译期**：`E11_NETLOG=1 bash uboot/build-uboot.sh` 才会把 `CONFIG_E11_NETLOG=y` 写入 defconfig 并编译 `e11_netlog.o`；默认 `E11_NETLOG=0`，Kconfig `default n`，U-Boot 中不含任何 netlog 代码，串口输出不发往网络。
+> 2. **运行期**：即使编译进 U-Boot，也只有在**已保存的 U-Boot 环境变量**中设置 `e11netlog=1`（或 `on` / `yes` / `y`）才会启用；默认不发送任何组播包、不做额外 `eth_init()` 等待。可用 `netlog` 命令查看状态，`netlog flush` 重试发送（需要先在 U-Boot 命令行 `setenv e11netlog 1; saveenv` 并重启，因为 env 在 `initr_net` 之前读取）。
 
-固定参数（代码内写死，不需要环境变量 / IP / DHCP / ARP）：
+启用后的目标：不接串口也能拿到 U-Boot 日志。做法是在 `common/console.c` 的 `putc()` 入口挂钩，把 U-Boot proper 打印的每个字符先写入 32 KiB 环形缓冲；在 `initr_net` 里 `eth_initialize()` 之后启动 GMAC、等待链路，然后把缓冲历史整段补发，之后每遇到换行即时发包。
+
+固定参数（启用时代码内写死，不需要 IP / DHCP / ARP）：
 
 | 项 | 值 |
 |---|---|
@@ -117,7 +122,7 @@ FIT 结构与成品一致：配置 `rk3568-radxa-e25`；节点 `uboot`（load `0
 - ✅ **U-Boot proper 的串口输出**：`putc()` 里能看到的全部内容，包括重定位前打印的 `U-Boot 2017.09 ...`、`Model:`、`PreSerial`、`DRAM: 2 GiB`、`Relocation Offset`（放在 `.data` 里，重定位不丢），以及之后的 MMC/USB/PMIC/启动脚本/`Starting kernel` 等。
 - ❌ **SPL / DDR 训练 / BL31 输出**：发生在 U-Boot proper 之前，此时没有网络栈、GMAC 未初始化，闭源 DDR blob 也无法改；这段仍然只能看串口。
 - ❌ **实时性**：链路协商（RGMII 自协商）通常要 1–3 秒，U-Boot 本身只跑不到 1 秒，所以早段日志是“先缓冲、`initr_net` 时一次性补发”，不是逐字实时。U-Boot 启动因此会被拉长约 1–3 秒（未插网线时会等到 PHY 自协商超时后继续启动）。
-- ❌ 没有链路 / 网线未插时不会阻塞启动，日志留在缓冲里；`netlog flush` 命令可重试。若想临时关闭，可在 U-Boot 环境里设置 `e11netlog=0`（已保存的环境变量才会在 `initr_net` 前生效）。
+- ❌ 没有链路 / 网线未插时不会阻塞启动，日志留在缓冲里；`netlog flush` 命令可重试。默认关闭时不会启动 GMAC 等待链路；编译期启用后若需关闭，清空/不设置 `e11netlog`（或设为 `0`/`off`/`no`），已保存的环境变量才会在 `initr_net` 前生效。
 - ⚠️ GMAC 在 U-Boot 下的引脚/复位/RGMII 延时取自内核 `rk3566-e11.dts`，**尚未在实机验证**；若 PHY 初始化失败，串口会打印 `phy_connect()`/`No link` 等错误，串口行为不受影响。
 
 ### 5.2 主机端接收
@@ -141,8 +146,8 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 ### 5.3 构建侧实现位置
 
 - `uboot/netlog/e11_netlog.c`、`uboot/netlog/e11_netlog.h`：环形缓冲、组播发送、`netlog flush` 命令（`netlog` 无参数打印当前状态）。
-- `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `CONFIG_E11_NETLOG=y`）、`drivers/misc/{Kconfig,Makefile}`、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）、`arch/arm/dts/rk3568-u-boot.dtsi`（给 `gmac1m0_*` 引脚组加 `u-boot,dm-pre-reloc`，否则 U-Boot 裁剪后的 DTB 会丢掉 m0 节点、`pinctrl-0` 变成悬空 phandle）。
-- `uboot/pack_uboot.py` 校验 `u-boot.itb` 内包含 `e11netlog` 字符串，防止补丁被静默丢弃。
+- `uboot/netlog/netlog.patch`：改 `common/console.c`（挂 `putc`）、`common/board_r.c`（`initr_net` 触发）、`configs/radxa-e25-rk3568_defconfig`（`CONFIG_CMD_NET=y` + `# CONFIG_E11_NETLOG is not set`）、`drivers/misc/{Kconfig,Makefile}`（`default n`）、`cmd/source.c`（`boot.scr` 长度表兼容）、`arch/arm/dts/rk3568-radxa-cm3i.dtsi`（E11 gmac1）、`arch/arm/dts/rk3568-u-boot.dtsi`（给 `gmac1m0_*` 引脚组加 `u-boot,dm-pre-reloc`，否则 U-Boot 裁剪后的 DTB 会丢掉 m0 节点、`pinctrl-0` 变成悬空 phandle）。
+- `uboot/build-uboot.sh`：`E11_NETLOG`（默认 `0`）决定是否把 defconfig 切到 `CONFIG_E11_NETLOG=y`，并据此校验 `.config`/`nm u-boot`；`uboot/pack_uboot.py` 的 `--netlog` 据此校验 `u-boot.itb` 是否含 `e11netlog`，并在 `uboot-manifest.txt` 记录 `netlog=disabled` 或 `netlog=enabled`。
 
 > **发布说明（2026-12-22 修正）**：`v0.1.0`~`v0.1.2` 的 Release 资产**未包含**自建 U-Boot（构建产物只在 Actions artifact `e11-uboot`），Release 内仅有原厂 `cx3566z_boot_0x40_to_32mb.bin`。已修正 `.github/workflows/build.yml`：`release.needs` 增加 `uboot`，并把 `idbloader.img`、`u-boot.itb`、`e11-uboot-0x40_to_32mb.bin`、其 `.sha256` 与 `uboot-manifest.txt` 复制进 Release 并复核校验和。已发布版本需重新打 tag 才会带上。
 
@@ -178,7 +183,7 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 
 1. 已按 `docs/07-验证与回退.md` 完成全盘备份，且手头有成品 `bootloader/cx3566z_boot_0x40_to_32mb.bin` 可回刷。
 2. 已确认 Maskrom 恢复路径可用（RKDevTool「高级功能 → 进入 Maskrom」；必要时能拆机短接 eMMC），否则不要写引导区。
-3. 当前系统能正常启动时，**没有必须替换 U-Boot 的理由**；该构建主要用于后续定制（netlog 日志镜像、原生接受裸 initrd、E11 化板级 DTS）。
+3. 当前系统能正常启动时，**没有必须替换 U-Boot 的理由**；该构建主要用于后续定制（默认关闭的 netlog 日志镜像、原生接受裸 initrd、E11 化板级 DTS）。
 
 步骤（保持标准镜像的 GPT / p1 / p2 / p3 不变）：
 
@@ -186,7 +191,7 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）。
 3. RKDevTool 仅加一行：地址 `0x00000040`，文件 `e11-uboot-0x40_to_32mb.bin`，名字如 `uboot`，勾选并启用「强制按地址写」；不要勾其他行。
 4. 执行并等待完成，重启观察串口（`ttyS2 1500000 8N1`）。
-5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → `Net:   eth0: ethernet@fe010000` → 先 `starting USB...`（`usb0` 优先；无 U 盘则回落）→ 从启动介质读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。同时在主机运行 `python3 uboot/netlog/recv.py` 应能收到 U-Boot proper 的完整文本日志（含重定位前的 banner/DRAM 行）。
+5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → `Net:   eth0: ethernet@fe010000` → 先 `starting USB...`（`usb0` 优先；无 U 盘则回落）→ 从启动介质读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。默认配置下主机运行 `python3 uboot/netlog/recv.py` **不会收到数据**；只有按 §5 用 `E11_NETLOG=1` 编译并保存 `e11netlog=1` 后才会收到组播日志。
 6. 若失败：用 Maskrom 写回成品 `bootloader/cx3566z_boot_0x40_to_32mb.bin` 到 `0x00000040`；再不行按 `docs/08-分区与刷机流程.md` §5.2/§9 处理。
 
 ## 8. 后续可选方向（未做）

@@ -4,7 +4,8 @@
  * Every character written by U-Boot proper is also stored in an in-memory
  * ring buffer.  After the Ethernet device has been initialized, buffered
  * output is replayed and subsequent lines are sent to a fixed multicast
- * group / port (no ARP, no DHCP, no environment configuration required).
+ * group / port (no ARP, no DHCP).  Disabled by default: compile with
+ * E11_NETLOG=1 and set saved env e11netlog=1 to enable.
  *
  * SPDX-License-Identifier: GPL-2.0+
  */

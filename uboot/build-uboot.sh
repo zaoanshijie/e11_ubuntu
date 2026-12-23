@@ -20,6 +20,8 @@ CROSS_COMPILE="${CROSS_COMPILE:-/usr/bin/aarch64-linux-gnu-}"
 UBOOT_DEFCONFIG="${UBOOT_DEFCONFIG:-radxa-e25-rk3568}"
 DDR_BIN="rk3566_ddr_1056MHz_v1.21.bin"
 BL31_ELF="rk3568_bl31_v1.44.elf"
+# E11 网络日志镜像（UDP 组播 239.255.77.77:47777）：默认关闭，设 E11_NETLOG=1 启用
+E11_NETLOG="${E11_NETLOG:-0}"
 
 log() { echo "[build-uboot] $*"; }
 die() { echo "[build-uboot] ERROR: $*" >&2; exit 1; }
@@ -72,12 +74,22 @@ grep -q "FlashData=bin/rk35/${DDR_BIN}" "$WORK/rkbin/RKBOOT/RK3568MINIALL.ini" \
 cd "$WORK/u-boot"
 # E11 网络日志：串口控制台输出镜像到 UDP 组播 239.255.77.77:47777。
 # 同时把 gmac1 从 Radxa CM3I/E25 的配置改成 E11 实际值（GPIO4_C2 复位、m0 引脚组、RGMII 延时）
-log "应用 E11 netlog 补丁（239.255.77.77:47777）、E11 GMAC DTS 与 boot.scr 兼容修复"
+log "应用 E11 netlog 配置（默认关闭）、E11 GMAC DTS 与 boot.scr 兼容修复"
 cp "$ROOT/uboot/netlog/e11_netlog.c" drivers/misc/e11_netlog.c
 mkdir -p include
 cp "$ROOT/uboot/netlog/e11_netlog.h" include/e11_netlog.h
 patch -p1 --forward < "$ROOT/uboot/netlog/netlog.patch" \
     || die "netlog 补丁应用失败（radxa/u-boot commit 可能已变化）"
+if [ "$E11_NETLOG" = "1" ]; then
+    sed -i 's/^# CONFIG_E11_NETLOG is not set$/CONFIG_E11_NETLOG=y/' "configs/${UBOOT_DEFCONFIG}_defconfig"
+    grep -q '^CONFIG_E11_NETLOG=y$' "configs/${UBOOT_DEFCONFIG}_defconfig" \
+        || die "无法在 defconfig 中启用 CONFIG_E11_NETLOG"
+    log "E11_NETLOG=1：已启用网络日志镜像（运行期仍需保存 env e11netlog=1）"
+else
+    grep -q '^# CONFIG_E11_NETLOG is not set$' "configs/${UBOOT_DEFCONFIG}_defconfig" \
+        || die "CONFIG_E11_NETLOG 应默认关闭（检查 netlog.patch）"
+    log "E11_NETLOG=0：网络日志镜像默认关闭"
+fi
 grep -q 'while (\*data != IMAGE_PARAM_INVAL && \*data != 0)' cmd/source.c \
     || die "cmd/source.c 脚本长度表兼容补丁未应用（现代 mkimage 生成的 boot.scr 会解析失败）"
 log "应用 U 盘优先启动（仅 usb0 mmc1 mmc0，无网络/其他回退）与 E11 USB 供电补丁（usbboot.patch）"
@@ -104,12 +116,19 @@ if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$
 fi
 tail -n 25 "$WORK/build.log" || true
 
-grep -q '^CONFIG_E11_NETLOG=y$' .config || die "CONFIG_E11_NETLOG 未启用（检查 Kconfig/defconfig 补丁）"
 # 注意：不要用 `nm u-boot | grep -q`，pipefail 下 grep -q 提前退出会让 nm 收到 SIGPIPE（rc=141）造成误报
 "${CROSS_COMPILE}nm" u-boot > "$WORK/u-boot.nm" || die "nm 无法读取 u-boot"
-grep -q ' e11_netlog_net_ready$' "$WORK/u-boot.nm" \
-    || die "u-boot 未链接 e11_netlog（CONFIG_E11_NETLOG 被静默丢弃？）"
-log "netlog 模块已编译进 u-boot"
+if [ "$E11_NETLOG" = "1" ]; then
+    grep -q '^CONFIG_E11_NETLOG=y$' .config || die "CONFIG_E11_NETLOG 未启用（检查 E11_NETLOG=1 / Kconfig）"
+    grep -q ' e11_netlog_net_ready$' "$WORK/u-boot.nm" \
+        || die "u-boot 未链接 e11_netlog（CONFIG_E11_NETLOG 被静默丢弃？）"
+    log "netlog 模块已编译进 u-boot"
+else
+    if grep -q '^CONFIG_E11_NETLOG=y$' .config; then
+        die "默认关闭时 CONFIG_E11_NETLOG 不应为 y"
+    fi
+    log "netlog 未编译（默认关闭）"
+fi
 
 # usbboot：默认 boot_targets 应为 usb0 mmc1 mmc0 …（U 盘优先，其次 SD/eMMC）
 grep -aqF 'boot_targets=usb0 mmc1 mmc0' u-boot \
@@ -160,6 +179,7 @@ python3 "$ROOT/uboot/pack_uboot.py" \
     --rkbin-commit "$RKBIN_COMMIT" \
     --defconfig "${UBOOT_DEFCONFIG}_defconfig" \
     --ddr-blob "$DDR_BIN" \
-    --bl31-elf "$BL31_ELF"
+    --bl31-elf "$BL31_ELF" \
+    --netlog "$E11_NETLOG"
 
 log "完成：$OUT/e11-uboot-0x40_to_32mb.bin"

@@ -65,6 +65,8 @@ def main() -> None:
     ap.add_argument("--defconfig", required=True)
     ap.add_argument("--ddr-blob", required=True)
     ap.add_argument("--bl31-elf", required=True)
+    ap.add_argument("--netlog", choices=("0", "1"), default="0",
+                    help="E11 U-Boot 网络日志镜像开关（默认 0=关闭）")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -83,8 +85,11 @@ def main() -> None:
         raise SystemExit("u-boot.itb 缺少 FIT 配置 rk3568-radxa-e25")
     if b"v1.44" not in itb:
         raise SystemExit("u-boot.itb 未包含 BL31 v1.44（rkbin 版本不符）")
-    if b"e11netlog" not in itb:
-        raise SystemExit("u-boot.itb 未包含 E11 netlog 模块（CONFIG_E11_NETLOG）")
+    if args.netlog == "1":
+        if b"e11netlog" not in itb:
+            raise SystemExit("E11_NETLOG=1 时 u-boot.itb 应包含 E11 netlog 模块")
+    elif b"e11netlog" in itb:
+        raise SystemExit("默认关闭时 u-boot.itb 不应包含 E11 netlog 模块（CONFIG_E11_NETLOG 未关闭？）")
     if b"boot_targets=usb0 mmc1 mmc0" not in itb:
         raise SystemExit("u-boot.itb 默认 boot_targets 不是 U 盘优先（应为 usb0 mmc1 mmc0 …）")
     if b"e11_vcc5v0_host" not in itb:
@@ -120,7 +125,9 @@ def main() -> None:
         f"ddr_blob={args.ddr_blob}",
         f"bl31_elf={args.bl31_elf}",
         "fit_config=rk3568-radxa-e25",
-        "netlog_mcast=239.255.77.77:47777 (UDP, mac 01:00:5e:7f:4d:4d)",
+        ("netlog=enabled (239.255.77.77:47777 UDP, env e11netlog=1 required)"
+         if args.netlog == "1" else
+         "netlog=disabled (default; build with E11_NETLOG=1 and env e11netlog=1 to enable)"),
         "gmac_dts=e11-gmac1 (rgmii, m0, rst gpio4_c2, tx_delay=0x28, rx_delay=0x21, vccio5=1v8)",
         "layout=idb@abs_0x40+itb@abs_0x800000",
         f"idbloader_offset_in_blob=0x000000",

@@ -152,23 +152,26 @@ diff -ruN a/configs/radxa-e25-rk3568_defconfig b/configs/radxa-e25-rk3568_defcon
  CONFIG_OPTEE_V2=y
  CONFIG_OPTEE_ALWAYS_USE_SECURITY_PARTITION=y
 +CONFIG_CMD_NET=y
-+CONFIG_E11_NETLOG=y
++# CONFIG_E11_NETLOG is not set
 diff -ruN a/drivers/misc/Kconfig b/drivers/misc/Kconfig
 --- a/drivers/misc/Kconfig	2026-12-22 10:58:31.196090200 +0800
 +++ b/drivers/misc/Kconfig	2026-12-22 10:58:38.075648400 +0800
-@@ -304,4 +304,14 @@
+@@ -304,4 +304,17 @@
  endif
  
  
 +config E11_NETLOG
 +	bool "E11 U-Boot console log mirror over UDP multicast"
 +	depends on NET
++	default n
 +	help
 +	  Mirror every character printed by U-Boot proper to the fixed IPv4
-+	  multicast group 239.255.77.77:47777.  Output printed before the
-+	  network device is started is buffered in a 32 KiB ring buffer and
-+	  replayed once the Ethernet link is up.  SPL / DDR / BL31 output is
-+	  not covered.
++	  multicast group 239.255.77.77:47777.  Disabled by default.
++	  Enable at build time with E11_NETLOG=1, and at runtime set the
++	  saved U-Boot environment variable e11netlog=1 (or on/yes/y).
++	  Output printed before the network device is started is buffered in
++	  a 32 KiB ring buffer and replayed once the Ethernet link is up.
++	  SPL / DDR / BL31 output is not covered.
 +
  endmenu
 diff -ruN a/drivers/misc/Makefile b/drivers/misc/Makefile
