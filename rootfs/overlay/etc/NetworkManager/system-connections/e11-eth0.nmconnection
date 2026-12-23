@@ -1,0 +1,16 @@
+[connection]
+id=e11-eth0
+uuid=e11b0070-0000-4000-8000-0000000000e0
+type=ethernet
+interface-name=eth0
+autoconnect=true
+autoconnect-priority=100
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=stable-privacy

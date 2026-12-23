@@ -1,6 +1,8 @@
 #!/bin/bash
 # AIUniBOX E11 数据分区（GPT p3, e11data）首次启动初始化，由 e11-data-init.service 调用。
-#   1) 修复备份 GPT：镜像只写主 GPT（eMMC 0x0）到 p2 末尾，盘尾备份表用 sgdisk -e 按主表重建；
+#   1) 修复备份 GPT：镜像只写主 GPT（eMMC 0x0）到 p2 末尾，盘尾备份表仍是旧盘 GUID；
+#      `sgdisk -e` 只会移动旧备份头（GUID 仍不一致，2026-12-23 实机证实无效），
+#      需要用 gdisk 恢复菜单 `r` -> `d`（use main GPT header, rebuilding backup）从主表重建；
 #   2) 若 p3 不是 ext4 或卷标不是 e11data（全新盘 / 从 fnOS btrfs 迁移），格式化为 ext4；
 #   3) 挂载到 /data（fstab 条目为 noauto，由本脚本 mount）。
 # ⚠️ 第 2 步会清空 p3 原有内容；刷机前请全盘备份。
@@ -23,9 +25,21 @@ if [ ! -b "$DEV" ]; then
     exit 0
 fi
 
-# 重建备份 GPT（幂等；仅移动/写入盘尾备份表，不改主分区表）
+# 重建备份 GPT（仅当校验发现问题；从主 GPT 重建备份头/分区表，不改主分区表）。
+# 注意：sgdisk -e 只把旧备份头移到盘尾，不会改写其 disk GUID，不能消除
+# "GPT:disk_guids don't match"；gdisk 的 recovery `d` 才是 use main -> rebuild backup。
 if [ -b /dev/mmcblk0 ] && command -v sgdisk >/dev/null 2>&1; then
-    sgdisk -e /dev/mmcblk0 >/dev/null 2>&1 || log "sgdisk -e 失败（忽略，稍后可手动修复）"
+    GPT_VERIFY="$(sgdisk -v /dev/mmcblk0 2>&1 || true)"
+    if [[ "$GPT_VERIFY" != *"No problems found"* ]]; then
+        if command -v gdisk >/dev/null 2>&1; then
+            log "GPT 校验异常，使用 gdisk 从主 GPT 重建备份 GPT"
+            if ! printf 'r\nd\nw\ny\n' | gdisk /dev/mmcblk0 >/dev/null 2>&1; then
+                log "gdisk 重建备份 GPT 失败（忽略，稍后可手动修复）"
+            fi
+        else
+            log "检测到 GPT 问题但缺少 gdisk，跳过备份 GPT 重建"
+        fi
+    fi
 fi
 
 TYPE="$(blkid -p -o value -s TYPE "$DEV" 2>/dev/null || true)"

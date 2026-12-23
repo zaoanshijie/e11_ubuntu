@@ -84,6 +84,10 @@ echo "/usr/bin/sddm" > /etc/X11/default-display-manager
 chmod 0755 /usr/local/bin/e11-display-rotate.sh 2>/dev/null || true
 
 echo "[setup-rootfs] enable services"
+# NetworkManager 系统连接文件权限要求 0600（overlay 经 cp -a 带入，显式确保）
+chmod 0600 /etc/NetworkManager/system-connections/e11-eth0.nmconnection
+# Ubuntu Base 的 /usr/lib/NetworkManager/conf.d/10-globally-managed-devices.conf
+# 只托管 wifi/gsm/cdma；overlay 在 /etc 用同名文件覆盖以托管 eth0 + DHCP。
 # Ubuntu 24.04 默认以 ssh.socket 做套接字激活；若同时 enable ssh.service 会争用 22 端口
 systemctl enable ssh.socket
 systemctl disable ssh.service 2>/dev/null || true

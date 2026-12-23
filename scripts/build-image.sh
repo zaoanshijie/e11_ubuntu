@@ -196,7 +196,7 @@ sgdisk -a 1 -U "$DISK_GUID" \
     -n "3:${DATA_START}:${DATA_END}" -t 3:8300 -u "3:${PARTUUID_DATA}" -c 3:e11data \
     "$DISK" >/dev/null
 sgdisk -v "$DISK" >/dev/null || die "GPT 校验失败"
-# 仅取前 34 扇区（保护 MBR + 主 GPT 头 + 主分区表）；备份 GPT 由设备首启 e11-data-init 的 `sgdisk -e` 重建
+# 仅取前 34 扇区（保护 MBR + 主 GPT 头 + 主分区表）；备份 GPT 由设备首启 e11-data-init 用 gdisk 恢复菜单（r→d→w→y）从主 GPT 重建（sgdisk -e 只移动旧备份头，不修 disk GUID）
 dd if="$DISK" of="$OUT/e11-ubuntu-gpt.bin" bs=512 count=34 status=none
 
 # ---- 合并镜像（从 32 MiB 起：boot 380 MiB + 16 MiB 间隔 + rootfs 10,304 MiB = 10,700 MiB）----

@@ -919,6 +919,17 @@
 	phy-mode = "rgmii";
 	clock_in_out = "output";
 
+	/*
+	 * Validated E11 DTB: SCLK_GMAC1_RX_TX <- SCLK_GMAC1_RGMII_SPEED and
+	 * SCLK_GMAC1 = 125 MHz (CLK_MAC1_2TOP).  Without these the PHY's
+	 * reference clock is not 125 MHz, MDIO returns a bogus ID and the
+	 * core fails with "Deprecated MDIO bus assumption used" and
+	 * "no phy found" on ip link up.
+	 */
+	assigned-clocks = <&cru SCLK_GMAC1_RX_TX>, <&cru SCLK_GMAC1>;
+	assigned-clock-parents = <&cru SCLK_GMAC1_RGMII_SPEED>, <&cru CLK_MAC1_2TOP>;
+	assigned-clock-rates = <0>, <125000000>;
+
 	snps,reset-gpio = <&gpio4 RK_PC2 GPIO_ACTIVE_LOW>;
 	snps,reset-active-low;
 	/* Reset delay is 20ms, 100ms */
@@ -931,6 +942,13 @@
 	/* Stock DTB / measured E11 values: 40 / 33 (0x28 / 0x21). */
 	tx_delay = <0x28>;
 	rx_delay = <0x21>;
+
+	/*
+	 * Mainline stmmac needs phy-handle (or snps,phy-addr) to attach the
+	 * PHY; the baseline CX3566-Z DTS omitted it, so open() failed with
+	 * "no phy found" even though MDIO enumerated the PHY at address 0.
+	 */
+	phy-handle = <&rgmii_phy1>;
 
 	status = "okay";
 };
