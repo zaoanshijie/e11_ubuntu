@@ -100,6 +100,10 @@ def main() -> None:
         raise SystemExit("u-boot.itb 缺少音量-按键节点 volumedown-key（keymode.patch 未应用？）")
     if b"download key (VOL-) pressed" not in itb:
         raise SystemExit("u-boot.itb 未包含音量-进 Maskrom（rbrom）逻辑（keymode.patch 未应用？）")
+    if b"super-speed" not in itb or b"maximum-speed" not in itb:
+        raise SystemExit("u-boot.itb 缺少 DWC3 maximum-speed/super-speed（bootfix.patch 未应用？）")
+    if b"vsel-gpios not found" not in itb:
+        raise SystemExit("u-boot.itb 未包含 bootfix 的 fan53555 vsel-gpios 日志修正")
     if b"v1.21" not in idb or b"2d653b3476" not in idb:
         raise SystemExit("idbloader 未包含预期的 DDR v1.21-2d653b3476")
     if len(idb) > ITB_OFFSET:
@@ -134,6 +138,7 @@ def main() -> None:
          "netlog=disabled (default; build with E11_NETLOG=1 and env e11netlog=1 to enable)"),
         "gmac_dts=e11-gmac1 (rgmii, m0, rst gpio4_c2, tx_delay=0x28, rx_delay=0x21, vccio5=1v8)",
         "keymode=VOL+ -> Loader (Rockusb); VOL- -> Maskrom (rbrom)",
+        "bootfix=ethaddr from vendor storage once (no cpuid-hash pre-set); dwc3 maximum-speed=super-speed; optional vsel-gpios quiet",
         "layout=idb@abs_0x40+itb@abs_0x800000",
         f"idbloader_offset_in_blob=0x000000",
         f"uboot_itb_offset_in_blob=0x{ITB_OFFSET:x}",

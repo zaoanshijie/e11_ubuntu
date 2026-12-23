@@ -57,6 +57,7 @@ bash uboot/build-uboot.sh
 8. 编译后按 `E11_NETLOG` 校验：启用时检查 `.config` 含 `CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready` 且 `u-boot.itb` 含 `e11netlog`；默认关闭时三者均不应存在。注意先把 `nm` 输出写到 `$WORK/u-boot.nm` 再 `grep -q`：`set -o pipefail` 下 `nm u-boot | grep -q` 会因 `grep` 提前退出、`nm` 收到 SIGPIPE（141）而误报（CI 上因输出较短偶然未触发，本地 4 vCPU 构建实测触发并已修复）。
 9. 应用 `uboot/usbboot/`（`usbboot.patch`）：默认启动顺序改为 U 盘优先（`boot_targets=usb0 mmc1 mmc0 nvme0 …`），E25 DTS 增加 E11 USB-A 供电节点 `e11_vcc5v0_host`（**GPIO4_C4**，pinctrl bank4 pin20）并禁用 `led-sys`；`build-uboot.sh` / `pack_uboot.py` 校验 `boot_targets=usb0 mmc1 mmc0` 与 `e11_vcc5v0_host` 并拒绝旧错误节点。详见 §6。
 10. 应用 `uboot/keymode/`（`keymode.patch`）：E25 DTS 的 `/adc-keys` 增加 E11 音量- 节点（`volumedown-key`，`KEY_VOLUMEDOWN`，297500 µV），`setup_download_mode()` 在音量+ 判断前先检测音量- 并执行 `rbrom`（写 BROM 下载标志后复位，经 SPL 进 Maskrom）；`build-uboot.sh` / `pack_uboot.py` 校验 `volumedown-key` 与 `download key (VOL-) pressed`。**音量+ 仍进 Loader，音量- 进 Maskrom**；成品引导区无此功能。详见 §9。
+11. 应用 `uboot/bootfix/`（`bootfix.patch`，最后应用）：`rk3568.dtsi` 两个 DWC3 节点补 `maximum-speed = "super-speed"`；`board.c` 的 `misc_init_r()` 在 `CONFIG_ROCKCHIP_SET_ETHADDR=y` 时不再先写 CPUID 散列 MAC（否则 `rockchip_set_ethaddr()` 从 vendor storage 取真实 MAC 时会报 `Can't overwrite "ethaddr"`）；`fan53555_regulator.c` 的缺省 `vsel-gpios` 不再按错误打印。`build-uboot.sh` / `pack_uboot.py` 校验 `.config`、源码、`u-boot` ELF 与 `u-boot.dtb`；详见 §10 与 [`bootfix/README.md`](bootfix/README.md)。
 
 > 本地复核（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，经代理）：`bash uboot/build-uboot.sh` 约 **1 分 25 秒**，生成 `idbloader.img` 301,056 B、`u-boot.itb` 1,682,944 B、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B 与 `out/uboot-manifest.txt`（含 netlog/GMAC 行），详见 `docs/06-构建与产物.md` §2.3。哈希随构建时间不同而不同；仍未实机刷写。
 
@@ -214,3 +215,13 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 **限制**：成品引导区 `cx3566z_boot_0x40_to_32mb.bin` 无法修改（`/adc-keys` 只有 `volumeup-key`），仍只支持音量+ 进 Loader；音量- → Maskrom 依赖 U-Boot proper 正常跑到 `board_late_init()`（与音量+ 同级前提）。详见 [`keymode/README.md`](keymode/README.md)。**截至 2026-12-23 仅完成源码/构建脚本修改，待 CI 编译与实机验证。**
 
 > **发布说明（2026-12-23）**：`v0.1.4` Release 起包含 keymode 补丁（音量+ → Loader、音量- → Maskrom）与默认关闭 netlog 的 U-Boot；`v0.1.3` 及更早资产不含 keymode。
+
+## 10. 启动日志清理（bootfix，2026-12-23）
+
+`v0.1.4` 在 E11 实机完整启动日志中暴露三条源码级固定告警（`ser.log`，另见 `docs/11-v0.1.4日志分析与修正.md`），由 `uboot/bootfix/bootfix.patch` 修正（在 `keymode.patch` 之后应用，顺序应用测试无冲突/fuzz）：
+
+- `## Error: Can't overwrite "ethaddr"` / `"eth1addr"`：`misc_init_r()` 的 `rockchip_setup_macaddr()` 先写 CPUID SHA256 派生的 MAC，随后 `board_late_init()` 的 `rockchip_set_ethaddr()` 无法覆盖 write-once 的 `ethaddr`。修正为 `CONFIG_ROCKCHIP_SET_ETHADDR=y` 时不调用前者，由后者从 vendor storage 读取原厂 MAC 单次写入（读不到时仍按原逻辑随机生成并写回）。
+- `Bus dwc3@fcc00000 / dwc3@fd000000: usb maximum-speed not found`：`rk3568.dtsi` 的两个 `snps,dwc3` 节点补 `maximum-speed = "super-speed"`（两个控制器均为 USB 3.0）。
+- `vsel-gpios- not found! Error: -2`：`fan53555_regulator_ofdata_to_platdata()` 对缺省的可选 GPIO 报错；改为仅在错误不是 `-ENOENT` 时打印。E11 使用 `fcs,suspend-voltage-selector = <1>`，无 VSEL GPIO。
+
+`build-uboot.sh` 在编译后校验 `.config` 含 `CONFIG_ROCKCHIP_SET_ETHADDR=y`、`u-boot` 含 `vsel-gpios not found`、`u-boot.dtb` 含 `maximum-speed`/`super-speed`；`pack_uboot.py` 校验 `u-boot.itb` 并写 manifest `bootfix=...`。**未实机刷写验证**；若系统内按旧 MAC 绑定了 DHCP 租约/固定 IP，刷入后需同步更新。ATF `No OPTEE provided`、vendor `No misc partition`/`No resource partition`、`dmc_fsp failed`、logo 预留提示等仍保留，见 [`bootfix/README.md`](bootfix/README.md)。

@@ -784,9 +784,12 @@
 };
 
 /*
- * The GPU OPP table carries the vendor calibration data: the
- * operating points run at the L2 (typical silicon) voltages and
- * are gated by opp-supported-hw on all process corners.
+ * Stock calibration data for the GPU OPP table.  Mainline panfrost
+ * never calls dev_pm_opp_set_supported_hw(), and the OPP core rejects
+ * every node carrying "opp-supported-hw" when no supported_hw mask is
+ * set ("_of_add_opp_table_v2: no supported OPPs" -> GPU probe -ENOENT,
+ * seen on v0.1.4).  The vendor properties below are ignored by mainline;
+ * keep them as documentation only and do not gate the OPP nodes.
  */
 &gpu_opp_table {
 	mbist-vmin = <825000 900000 950000>;
@@ -811,32 +814,26 @@
 };
 
 &{/opp-table-1/opp-200000000} {
-	opp-supported-hw = <0xfb 0xffff>;
 	opp-microvolt = <850000>;
 };
 
 &{/opp-table-1/opp-300000000} {
-	opp-supported-hw = <0xfb 0xffff>;
 	opp-microvolt = <850000>;
 };
 
 &{/opp-table-1/opp-400000000} {
-	opp-supported-hw = <0xfb 0xffff>;
 	opp-microvolt = <850000>;
 };
 
 &{/opp-table-1/opp-600000000} {
-	opp-supported-hw = <0xfb 0xffff>;
 	opp-microvolt = <850000>;
 };
 
 &{/opp-table-1/opp-700000000} {
-	opp-supported-hw = <0xfb 0xffff>;
 	opp-microvolt = <900000>;
 };
 
 &{/opp-table-1/opp-800000000} {
-	opp-supported-hw = <0xfb 0xffff>;
 	opp-microvolt = <950000>;
 };
 

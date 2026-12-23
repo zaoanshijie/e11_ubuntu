@@ -14,6 +14,8 @@
    - `&pwm4`、`&dsi_dphy0`、`&dsi0` 启用；
    - `panel@0`（720×1280，4 lane，`dsi,flags = 0x0a03`，375 字节 `panel-init-sequence` 取自原厂 DTB，`reset-gpios = GPIO0_PA6` 低有效，含 `display-timings`）；
    - `&vp1` → DSI 端点；`&pinctrl` 增加 `lcd_rst`。
+   - GPU OPP（`/opp-table-1/*`）只保留 `opp-microvolt`，**不写 `opp-supported-hw`**：主线 panfrost 未调用 `dev_pm_opp_set_supported_hw()`，带该属性会被 OPP 核心全部过滤（v0.1.4 日志 `_of_add_opp_table_v2: no supported OPPs` → GPU probe -2）；`&gpu_opp_table` 上的 vendor 校准属性仅作文档保留。
+   - `rk3568-npu.dtsi` 的 NPU OPP 节点仍带 `opp-supported-hw`；当前 `rknpu` 驱动未启用，后续启用时需同样移除。
 
 ## 不在本阶段
 

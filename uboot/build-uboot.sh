@@ -112,6 +112,19 @@ grep -q 'volumedown-key' arch/arm/dts/rk3568-radxa-e25.dts \
 grep -q 'KEY_VOLUMEDOWN' arch/arm/mach-rockchip/boot_rkimg.c \
     || die "keymode: setup_download_mode() 未加入音量-进 Maskrom 逻辑"
 log "按键模式已配置：音量+ -> Loader（Rockusb）；音量- -> Maskrom（rbrom）"
+log "应用启动日志清理补丁（ethaddr 来源、DWC3 maximum-speed、可选 vsel-gpios）（bootfix.patch）"
+patch -p1 --forward < "$ROOT/uboot/bootfix/bootfix.patch" \
+    || die "bootfix 补丁应用失败（radxa/u-boot commit 可能已变化）"
+grep -q 'maximum-speed = "super-speed"' arch/arm/dts/rk3568.dtsi \
+    || die "bootfix: rk3568.dtsi 的 DWC3 未添加 maximum-speed"
+grep -q '#ifndef CONFIG_ROCKCHIP_SET_ETHADDR' arch/arm/mach-rockchip/board.c \
+    || die "bootfix: misc_init_r() 未跳过重复的 CPUID 散列 MAC 设置"
+grep -q 'ret && ret != -ENOENT' drivers/power/regulator/fan53555_regulator.c \
+    || die "bootfix: fan53555 可选 vsel-gpios 仍按错误打印"
+if grep -q 'vsel-gpios- not found' drivers/power/regulator/fan53555_regulator.c; then
+    die "bootfix: fan53555 仍使用旧的 vsel-gpios 错误日志"
+fi
+log "bootfix 已配置：真实 MAC 由 vendor storage 单次写入；DWC3 super-speed；可选 vsel-gpios 静默"
 # vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
 export KCFLAGS="${KCFLAGS:--Wno-error}"
 log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
@@ -149,6 +162,15 @@ grep -aqF 'download key (VOL-) pressed' u-boot \
 [ -f u-boot.dtb ] && grep -aqF 'volumedown-key' u-boot.dtb \
     || die "u-boot.dtb 缺少 volumedown-key 节点（keymode.patch 未生效？）"
 log "按键模式校验通过：volumeup -> Loader；volumedown -> Maskrom"
+
+# bootfix：真实 MAC 路径由 CONFIG_ROCKCHIP_SET_ETHADDR 接管；DWC3/VSEL 告警修正进入二进制与 DTB
+grep -q '^CONFIG_ROCKCHIP_SET_ETHADDR=y$' .config \
+    || die "bootfix: CONFIG_ROCKCHIP_SET_ETHADDR 未启用（ethaddr 仍会被 misc_init_r 预先占用）"
+grep -aqF 'vsel-gpios not found' u-boot \
+    || die "u-boot 未包含 bootfix 的 fan53555 vsel-gpios 日志修正"
+[ -f u-boot.dtb ] && grep -aqF 'maximum-speed' u-boot.dtb && grep -aqF 'super-speed' u-boot.dtb \
+    || die "u-boot.dtb 缺少 DWC3 maximum-speed/super-speed（bootfix.patch 未生效？）"
+log "bootfix 校验通过：ethaddr 交由 vendor storage；DWC3 maximum-speed=super-speed；vsel-gpios 缺失不报错"
 
 # 选择 FIT（u-boot.itb）：成品是 data-offset 布局（数据紧随 FIT 结构，-E 但不带 -p）；
 # fit/uboot.itb 是 -E -p 0x1000 的 data-position 布局，与成品不一致

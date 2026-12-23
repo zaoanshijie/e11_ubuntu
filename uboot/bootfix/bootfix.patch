@@ -1,0 +1,55 @@
+diff -ruN a/arch/arm/dts/rk3568.dtsi b/arch/arm/dts/rk3568.dtsi
+--- a/arch/arm/dts/rk3568.dtsi
++++ b/arch/arm/dts/rk3568.dtsi
+@@ -273,6 +273,8 @@
+ 			reg = <0x0 0xfcc00000 0x0 0x400000>;
+ 			interrupts = <GIC_SPI 169 IRQ_TYPE_LEVEL_HIGH>;
+ 			dr_mode = "otg";
++			/* E11: both DWC3 controllers are USB 3.0 capable (quiet usb_get_maximum_speed) */
++			maximum-speed = "super-speed";
+ 			phys = <&u2phy0_otg>;
+ 			phy-names = "usb2-phy";
+ 			phy_type = "utmi_wide";
+@@ -305,6 +307,7 @@
+ 			reg = <0x0 0xfd000000 0x0 0x400000>;
+ 			interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_HIGH>;
+ 			dr_mode = "host";
++			maximum-speed = "super-speed";
+ 			phys = <&u2phy0_host>;
+ 			phy-names = "usb2-phy";
+ 			phy_type = "utmi_wide";
+diff -ruN a/arch/arm/mach-rockchip/board.c b/arch/arm/mach-rockchip/board.c
+--- a/arch/arm/mach-rockchip/board.c
++++ b/arch/arm/mach-rockchip/board.c
+@@ -1301,7 +1301,16 @@
+ 	ret = rockchip_cpuid_set(cpuid, cpuid_length);
+ 	if (ret)
+ 		return ret;
++#ifndef CONFIG_ROCKCHIP_SET_ETHADDR
++	/*
++	 * E11: when CONFIG_ROCKCHIP_SET_ETHADDR is enabled, board_late_init()
++	 * -> rockchip_set_ethaddr() reads the factory MAC from vendor storage
++	 * and sets ethaddr/eth1addr once.  Setting a cpuid-hash MAC here first
++	 * makes that env_set() fail with "## Error: Can't overwrite" because
++	 * ethaddr is write-once, and leaves the wrong MAC in the environment.
++	 */
+ 	ret = rockchip_setup_macaddr();
++#endif
+ 	return ret;
+ }
+ #endif
+diff -ruN a/drivers/power/regulator/fan53555_regulator.c b/drivers/power/regulator/fan53555_regulator.c
+--- a/drivers/power/regulator/fan53555_regulator.c
++++ b/drivers/power/regulator/fan53555_regulator.c
+@@ -422,8 +422,9 @@
+ 
+ 	ret = gpio_request_by_name(dev, "vsel-gpios", 0,
+ 				   &priv->vsel_gpio, GPIOD_IS_OUT);
+-	if (ret)
+-		dev_err(dev, "vsel-gpios- not found! Error: %d\n", ret);
++	/* E11: the RK809/SYR827 wiring has no VSEL GPIO; absent is not an error */
++	if (ret && ret != -ENOENT)
++		dev_err(dev, "vsel-gpios not found! Error: %d\n", ret);
+ 
+ 	if (dm_gpio_is_valid(&priv->vsel_gpio))
+ 		dm_gpio_set_value(&priv->vsel_gpio, !priv->sleep_vsel_id);
