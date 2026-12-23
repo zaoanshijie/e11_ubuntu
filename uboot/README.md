@@ -56,6 +56,7 @@ bash uboot/build-uboot.sh
 7. 应用 `uboot/netlog/`（`netlog.patch` + `e11_netlog.c/h`）：网络日志镜像**默认关闭**（`# CONFIG_E11_NETLOG is not set`），需要时编译期 `E11_NETLOG=1` + 运行期保存 env `e11netlog=1` 才启用，详见 §5；同时把 U-Boot DTS 的 `gmac1` 从 Radxa CM3I/E25 配置改成 E11 实际值（`GPIO4_C2` 复位、`gmac1m0` 引脚组、**`tx_delay=0x28`/`rx_delay=0x21`**、`vccio5 = vcc_1v8`、`status = "okay"`），`vdd_cpu` 改为 **SYR827@0x40**，并在 `rk3568-u-boot.dtsi` 给 `gmac1m0_*` 节点补 `u-boot,dm-pre-reloc`（否则 U-Boot 裁剪后的 DTB 会丢弃这些节点）；否则 U-Boot 自检只会报 `Net: No ethernet found.`。详见 §5。
 8. 编译后按 `E11_NETLOG` 校验：启用时检查 `.config` 含 `CONFIG_E11_NETLOG=y`、`nm u-boot` 含 `e11_netlog_net_ready` 且 `u-boot.itb` 含 `e11netlog`；默认关闭时三者均不应存在。注意先把 `nm` 输出写到 `$WORK/u-boot.nm` 再 `grep -q`：`set -o pipefail` 下 `nm u-boot | grep -q` 会因 `grep` 提前退出、`nm` 收到 SIGPIPE（141）而误报（CI 上因输出较短偶然未触发，本地 4 vCPU 构建实测触发并已修复）。
 9. 应用 `uboot/usbboot/`（`usbboot.patch`）：默认启动顺序改为 U 盘优先（`boot_targets=usb0 mmc1 mmc0 nvme0 …`），E25 DTS 增加 E11 USB-A 供电节点 `e11_vcc5v0_host`（**GPIO4_C4**，pinctrl bank4 pin20）并禁用 `led-sys`；`build-uboot.sh` / `pack_uboot.py` 校验 `boot_targets=usb0 mmc1 mmc0` 与 `e11_vcc5v0_host` 并拒绝旧错误节点。详见 §6。
+10. 应用 `uboot/keymode/`（`keymode.patch`）：E25 DTS 的 `/adc-keys` 增加 E11 音量- 节点（`volumedown-key`，`KEY_VOLUMEDOWN`，297500 µV），`setup_download_mode()` 在音量+ 判断前先检测音量- 并执行 `rbrom`（写 BROM 下载标志后复位，经 SPL 进 Maskrom）；`build-uboot.sh` / `pack_uboot.py` 校验 `volumedown-key` 与 `download key (VOL-) pressed`。**音量+ 仍进 Loader，音量- 进 Maskrom**；成品引导区无此功能。详见 §9。
 
 > 本地复核（2026-12-22，4 vCPU x86_64 Ubuntu 24.04.5，经代理）：`bash uboot/build-uboot.sh` 约 **1 分 25 秒**，生成 `idbloader.img` 301,056 B、`u-boot.itb` 1,682,944 B、`e11-uboot-0x40_to_32mb.bin` 33,521,664 B 与 `out/uboot-manifest.txt`（含 netlog/GMAC 行），详见 `docs/06-构建与产物.md` §2.3。哈希随构建时间不同而不同；仍未实机刷写。
 
@@ -188,7 +189,7 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 步骤（保持标准镜像的 GPT / p1 / p2 / p3 不变）：
 
 1. 从最新 CI run 的 artifact `e11-uboot`（或本地 `out/`）获取修正后的 `e11-uboot-0x40_to_32mb.bin`，核对随附 `.sha256`；历史 run `51001986838` 的 `97dfb1aa…` 含错误 GPIO，禁止使用。
-2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）。
+2. 进 Loader 模式（`docs/08-分区与刷机流程.md` §5）；若已刷过带 `keymode` 补丁的自建 U-Boot，也可断电按住「电源 + 音量-」上电直接进 Maskrom（§9）。
 3. RKDevTool 仅加一行：地址 `0x00000040`，文件 `e11-uboot-0x40_to_32mb.bin`，名字如 `uboot`，勾选并启用「强制按地址写」；不要勾其他行。
 4. 执行并等待完成，重启观察串口（`ttyS2 1500000 8N1`）。
 5. 预期串口：DDR v1.21 训练输出 → `U-Boot SPL 2017.09 (Dec 22 2026 ...)` → `U-Boot 2017.09 (Dec 22 2026 ...)`、`Model: Radxa E25 Carrier Board` → `Net:   eth0: ethernet@fe010000` → 先 `starting USB...`（`usb0` 优先；无 U 盘则回落）→ 从启动介质读取 `/boot.scr`；后续 kernel 仍使用 v0.1.1 的 boot 镜像（`uInitrd`）。默认配置下主机运行 `python3 uboot/netlog/recv.py` **不会收到数据**；只有按 §5 用 `E11_NETLOG=1` 编译并保存 `e11netlog=1` 后才会收到组播日志。
@@ -201,3 +202,15 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 - 在 U-Boot 中直接支持裸 `initrd.img`（当前仍沿用 `uInitrd`）。
 - 增加 U-Boot 环境变量默认值（固定 `bootcmd` 为读取 p1 `/boot.scr`，减少当前 stock 流程里先尝试 Android/FIT 分区的等待与报错）。
 - 让 netlog 支持 SPL 阶段（需要把 DDR 训练 blob 换成自定义实现，不现实）；实机验证 netlog 与 GMAC RGMII 参数。
+
+## 9. 按键启动模式（keymode：音量+ → Loader，音量- → Maskrom，2026-12-23）
+
+自编译 U-Boot 默认应用 `uboot/keymode/keymode.patch`：
+
+- **音量+**：保持原有路径 `rockchip_dnl_key_pressed()` → `download` → `rockusb`（Loader / Rockusb，RKDevTool 显示「发现一个 LOADER 设备」）。
+- **音量-**：`setup_download_mode()` 新增 `key_is_pressed(key_read(KEY_VOLUMEDOWN))`，命中后打印 `download key (VOL-) pressed... entering maskrom (bootrom) download mode...` 并执行 `rbrom`（PMUGRF `0xfdc20200 = 0xEF08A53C` 后复位），SPL `check_back_to_brom_dnl_flag()` 返回 BootROM，进入 USB Maskrom（RKDevTool 显示「发现一个 MASKROM 设备」）。
+- 参数：E11 原厂 ADC 阈值 297500 µV（12 位 raw ≈677，U-Boot 窗口 ±120；10 位 ≈169，窗口 ±30），与现有音量+ 窗口（9 µV → raw 0，窗口 [0,120]/[0,30]）不重叠。
+
+**限制**：成品引导区 `cx3566z_boot_0x40_to_32mb.bin` 无法修改（`/adc-keys` 只有 `volumeup-key`），仍只支持音量+ 进 Loader；音量- → Maskrom 依赖 U-Boot proper 正常跑到 `board_late_init()`（与音量+ 同级前提）。详见 [`keymode/README.md`](keymode/README.md)。**截至 2026-12-23 仅完成源码/构建脚本修改，待 CI 编译与实机验证。**
+
+> **发布说明（2026-12-23）**：v0.1.3 Release 资产不含 keymode 补丁（其 U-Boot 仍是只有音量+ 的版本），需下次打 tag 才会带上。

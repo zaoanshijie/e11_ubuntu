@@ -1,0 +1,47 @@
+diff -ruN a/arch/arm/dts/rk3568-radxa-e25.dts b/arch/arm/dts/rk3568-radxa-e25.dts
+--- a/arch/arm/dts/rk3568-radxa-e25.dts
++++ b/arch/arm/dts/rk3568-radxa-e25.dts
+@@ -36,6 +36,19 @@
+ 			label = "volume up";
+ 			press-threshold-microvolt = <9>;
+ 		};
++
++		/*
++		 * AIUniBOX E11: VOL- uses the stock E11 divider (297500 uV
++		 * against the 1.8 V keyup reference, i.e. ~677 on a 12-bit
++		 * SARADC); U-Boot's ADC key framework applies a +/-120 (or
++		 * +/-30 for 10-bit) raw margin around it.
++		 */
++		volumedown-key {
++			u-boot,dm-spl;
++			linux,code = <KEY_VOLUMEDOWN>;
++			label = "volume down";
++			press-threshold-microvolt = <297500>;
++		};
+ 	};
+ };
+ 
+diff -ruN a/arch/arm/mach-rockchip/boot_rkimg.c b/arch/arm/mach-rockchip/boot_rkimg.c
+--- a/arch/arm/mach-rockchip/boot_rkimg.c
++++ b/arch/arm/mach-rockchip/boot_rkimg.c
+@@ -322,6 +322,20 @@
+ 
+ 	boot_devtype_init();
+ 
++#if defined(CONFIG_DM_KEY)
++	/*
++	 * AIUniBOX E11: holding VOL- at power-on jumps back to the BootROM
++	 * Maskrom USB download mode.  `rbrom` sets BOOT_BROM_DOWNLOAD in the
++	 * PMUGRF boot-mode register and resets; SPL save_boot_params() sees
++	 * the flag (check_back_to_brom_dnl_flag()) and returns to the BootROM
++	 * in download mode.  VOL+ keeps the stock Rockusb (Loader) path below.
++	 */
++	if (key_is_pressed(key_read(KEY_VOLUMEDOWN))) {
++		printf("download key (VOL-) pressed... entering maskrom (bootrom) download mode...\n");
++		run_command("rbrom", 0);
++	}
++#endif
++
+ 	if (rockchip_dnl_key_pressed() || is_hotkey(HK_ROCKUSB_DNL)) {
+ 		printf("download %skey pressed... ",
+ 		       is_hotkey(HK_ROCKUSB_DNL) ? "hot" : "");

@@ -104,6 +104,14 @@ case "$targets_block" in
     *BOOT_TARGET_PXE*|*BOOT_TARGET_DHCP*|*BOOT_TARGET_NVME*|*BOOT_TARGET_MTD*|*BOOT_TARGET_RKNAND*)
         die "BOOT_TARGET_DEVICES 仍含网络/其它回退目标（会卡在 PHY 超时循环）" ;;
 esac
+log "应用按键启动模式补丁（音量+ -> Loader，音量- -> Maskrom/rbrom）（keymode.patch）"
+patch -p1 --forward < "$ROOT/uboot/keymode/keymode.patch" \
+    || die "keymode 补丁应用失败（radxa/u-boot commit 可能已变化）"
+grep -q 'volumedown-key' arch/arm/dts/rk3568-radxa-e25.dts \
+    || die "keymode: E25 DTS 未添加 volumedown-key 节点"
+grep -q 'KEY_VOLUMEDOWN' arch/arm/mach-rockchip/boot_rkimg.c \
+    || die "keymode: setup_download_mode() 未加入音量-进 Maskrom 逻辑"
+log "按键模式已配置：音量+ -> Loader（Rockusb）；音量- -> Maskrom（rbrom）"
 # vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
 export KCFLAGS="${KCFLAGS:--Wno-error}"
 log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
@@ -134,6 +142,13 @@ fi
 grep -aqF 'boot_targets=usb0 mmc1 mmc0' u-boot \
     || die "默认 boot_targets 不是 U 盘优先（检查 usbboot.patch / rockchip-common.h）"
 log "默认启动顺序：usb0 -> mmc1 -> mmc0（U 盘无启动文件时回落到 eMMC；不回退网络）"
+
+# keymode：音量- 进 Maskrom（rbrom）+ U-Boot DTB 中的 volume down 按键节点
+grep -aqF 'download key (VOL-) pressed' u-boot \
+    || die "u-boot 未包含音量-进 Maskrom 逻辑（keymode.patch 未生效？）"
+[ -f u-boot.dtb ] && grep -aqF 'volumedown-key' u-boot.dtb \
+    || die "u-boot.dtb 缺少 volumedown-key 节点（keymode.patch 未生效？）"
+log "按键模式校验通过：volumeup -> Loader；volumedown -> Maskrom"
 
 # 选择 FIT（u-boot.itb）：成品是 data-offset 布局（数据紧随 FIT 结构，-E 但不带 -p）；
 # fit/uboot.itb 是 -E -p 0x1000 的 data-position 布局，与成品不一致
