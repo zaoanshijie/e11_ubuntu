@@ -1,6 +1,6 @@
 # 按键启动模式（keymode：音量+ → Loader，音量- → Maskrom）
 
-> 更新日期：2026-12-23。仅适用于**源码编译的 U-Boot**（`uboot/build-uboot.sh` 已默认应用本补丁）；成品 `cx3566z_boot_0x40_to_32mb.bin` 无法修改，仍只有「音量+ → Loader」逻辑。**尚未在设备上实测两种按键。**
+> 更新日期：2026-12-23。仅适用于**源码编译的 U-Boot**（`uboot/build-uboot.sh` 已默认应用本补丁，`v0.1.4` Release 起随发布资产提供）；成品 `cx3566z_boot_0x40_to_32mb.bin` 无法修改，仍只有「音量+ → Loader」逻辑。**尚未在设备上实测两种按键。**
 
 ## 目标
 

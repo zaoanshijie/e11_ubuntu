@@ -6,7 +6,7 @@
 
 本仓库把「主线 6.18 内核 + Ubuntu Base 24.04 rootfs」方案落成可自动构建、可产物校验、可刷机回退的工程框架：
 默认沿用设备上已验证可用的成品 U-Boot（`cx3566z_boot_0x40_to_32mb.bin`，不重编、不改写），只替换 **GPT 分区表 + 内核 Image + 设备树 DTB + Ubuntu rootfs**。
-另提供**实验性的 U-Boot 源码重建**（`radxa/u-boot` 2017.09 + `rkbin` 固定提交，CI 产出 `e11-uboot` artifact，尚未实机验证），并已加入 U-Boot 控制台日志 UDP 组播镜像（固定 `239.255.77.77:47777`）、E11 GMAC1 配置、U 盘优先启动（`usb0`→`mmc0`，补齐 E11 USB 供电）与设备无关的 `boot.scr`，见 [`uboot/README.md`](uboot/README.md) 与 [`uboot/usbboot/README.md`](uboot/usbboot/README.md)。
+另提供**实验性的 U-Boot 源码重建**（`radxa/u-boot` 2017.09 + `rkbin` 固定提交，CI 产出 `e11-uboot` artifact，尚未实机验证），并已加入默认关闭的可配置 U-Boot 控制台日志 UDP 组播镜像（固定 `239.255.77.77:47777`）、E11 GMAC1 配置、U 盘优先启动（`usb0`→`mmc0`，补齐 E11 USB 供电）、按键启动模式（音量+ → Loader，音量- → Maskrom）与设备无关的 `boot.scr`，见 [`uboot/README.md`](uboot/README.md)、[`uboot/usbboot/README.md`](uboot/usbboot/README.md) 与 [`uboot/keymode/README.md`](uboot/keymode/README.md)。
 
 **桌面与工具（v0.1.2 起）**：rootfs 内置 **LXQt 桌面**（SDDM 自动登录用户 `e11`，X11 下自动旋转 DSI 内屏为横屏）、**SSH 服务端/客户端**（Ubuntu 24.04 `ssh.socket` 套接字激活）、**mmc-utils / nano / vim**，以及网络、存储、串口、输入、音视频、压力/内存测试等排查工具（完整清单见 [`docs/03-实施细则.md`](docs/03-实施细则.md) 阶段 4 与 [`docs/release-notes/v0.1.2.md`](docs/release-notes/v0.1.2.md)）。另提供**自包含可启动 U 盘整盘镜像** `e11-ubuntu-usb.img.zst` 与 **Windows 图形烧录工具**（见 [`tools/windows/README.md`](tools/windows/README.md)）：清空 U 盘后把镜像写入 U 盘即可从 USB 启动完整 Ubuntu + LXQt，不依赖 eMMC。
 
@@ -18,7 +18,7 @@
 
 > **原厂镜像对照修正（2026-12-22）**：依据原厂 `boot_a` DTB 修正了 DTS/U-Boot 中从 CX3566-Z 误带入的 USB/面板供电、GMAC 延时、PMIC 地址、UART 与 GPIO3 hog 等配置，详见 [`docs/09-原厂镜像对照与修正.md`](docs/09-原厂镜像对照与修正.md)。
 
-> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复。**v0.1.2 新增 LXQt 桌面/诊断工具与 U 盘整盘镜像/Windows 烧录工具，仅完成 CI 构建与静态校验，内核启动、桌面、USB 启动及全部硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
+> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复。**v0.1.2 新增 LXQt 桌面/诊断工具与 U 盘整盘镜像/Windows 烧录工具；v0.1.3 修复 U-Boot `boot.scr` 解析、PXE 回退循环与串口 console 覆盖；最新 v0.1.4 新增自建 U-Boot 按键模式（音量+ → Loader，音量- → Maskrom）、netlog 默认关闭与禁用 i2c1（见 [`docs/release-notes/v0.1.4.md`](docs/release-notes/v0.1.4.md)），除日志已确认的启动链路外仅完成 CI 构建与静态校验，内核后续阶段、桌面、USB 启动、按键及全部硬件行为仍待实机复测**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
 ---
 

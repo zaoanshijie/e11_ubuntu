@@ -213,4 +213,4 @@ socat -u UDP4-RECVFROM:47777,reuseaddr,ip-add-membership=239.255.77.77:0.0.0.0 -
 
 **限制**：成品引导区 `cx3566z_boot_0x40_to_32mb.bin` 无法修改（`/adc-keys` 只有 `volumeup-key`），仍只支持音量+ 进 Loader；音量- → Maskrom 依赖 U-Boot proper 正常跑到 `board_late_init()`（与音量+ 同级前提）。详见 [`keymode/README.md`](keymode/README.md)。**截至 2026-12-23 仅完成源码/构建脚本修改，待 CI 编译与实机验证。**
 
-> **发布说明（2026-12-23）**：v0.1.3 Release 资产不含 keymode 补丁（其 U-Boot 仍是只有音量+ 的版本），需下次打 tag 才会带上。
+> **发布说明（2026-12-23）**：`v0.1.4` Release 起包含 keymode 补丁（音量+ → Loader、音量- → Maskrom）与默认关闭 netlog 的 U-Boot；`v0.1.3` 及更早资产不含 keymode。
