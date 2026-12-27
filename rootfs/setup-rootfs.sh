@@ -14,6 +14,7 @@ echo "[setup-rootfs] install packages (base + LXQt desktop + diagnostics)"
 apt-get install -y --no-install-recommends \
     systemd systemd-sysv udev systemd-resolved dbus dbus-x11 kmod \
     initramfs-tools e2fsprogs gdisk fdisk parted dosfstools exfatprogs \
+    ntfs-3g btrfs-progs xfsprogs f2fs-tools \
     mmc-utils udisks2 cloud-guest-utils util-linux \
     sudo ca-certificates locales tzdata bash-completion \
     network-manager iproute2 net-tools iputils-ping iw rfkill ethtool \
