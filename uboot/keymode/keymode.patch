@@ -1,27 +1,33 @@
-diff -ruN a/arch/arm/dts/rk3568-radxa-e25.dts b/arch/arm/dts/rk3568-radxa-e25.dts
 --- a/arch/arm/dts/rk3568-radxa-e25.dts
 +++ b/arch/arm/dts/rk3568-radxa-e25.dts
-@@ -36,6 +36,19 @@
+@@ -34,7 +34,26 @@
+ 			u-boot,dm-spl;
+ 			linux,code = <KEY_VOLUMEUP>;
  			label = "volume up";
- 			press-threshold-microvolt = <9>;
- 		};
+-			press-threshold-microvolt = <9>;
++			/*
++			 * E11 measured (Linux adc-keys): VOL+ pulls ch0 to raw ~31
++			 * on a 10-bit SARADC (idle 1023).  U-Boot computes
++			 * adcval = uV / (1800000 / 1024) = uV / 1757, so 55000
++			 * gives adcval 31 and a +/-30 window of 1..61.
++			 * Upstream 9 uV gave 0..30 and missed the real value.
++			 */
++			press-threshold-microvolt = <55000>;
++		};
 +
 +		/*
-+		 * AIUniBOX E11: VOL- uses the stock E11 divider (297500 uV
-+		 * against the 1.8 V keyup reference, i.e. ~677 on a 12-bit
-+		 * SARADC); U-Boot's ADC key framework applies a +/-120 (or
-+		 * +/-30 for 10-bit) raw margin around it.
++		 * E11 measured: VOL- pulls ch0 to raw ~253.  445000 uV / 1757
++		 * -> adcval 253, window 223..283 (stock 297500 uV -> 169,
++		 * window 139..199, missed by 54 counts).
 +		 */
 +		volumedown-key {
 +			u-boot,dm-spl;
 +			linux,code = <KEY_VOLUMEDOWN>;
 +			label = "volume down";
-+			press-threshold-microvolt = <297500>;
-+		};
++			press-threshold-microvolt = <445000>;
+ 		};
  	};
  };
- 
-diff -ruN a/arch/arm/mach-rockchip/boot_rkimg.c b/arch/arm/mach-rockchip/boot_rkimg.c
 --- a/arch/arm/mach-rockchip/boot_rkimg.c
 +++ b/arch/arm/mach-rockchip/boot_rkimg.c
 @@ -322,6 +322,20 @@

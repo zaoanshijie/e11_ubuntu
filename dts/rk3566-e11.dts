@@ -1016,13 +1016,21 @@
 		vol-up-key {
 			label = "volume up";
 			linux,code = <KEY_VOLUMEUP>;
-			press-threshold-microvolt = <1750>;
+			/*
+			 * Measured on E11: pressed raw ~31 (10-bit, idle 1023)
+			 * * 1800 mV / 1024 = ~54.5 mV on the 1.8 V SARADC.
+			 * The stock 1750 uV value was far from reality.
+			 */
+			press-threshold-microvolt = <54500>;
 		};
 
 		vol-down-key {
 			label = "volume down";
 			linux,code = <KEY_VOLUMEDOWN>;
-			press-threshold-microvolt = <297500>;
+			/*
+			 * Measured on E11: pressed raw ~253 -> ~444.7 mV.
+			 */
+			press-threshold-microvolt = <445000>;
 		};
 
 		mic-mute-key {
