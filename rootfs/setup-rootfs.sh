@@ -18,6 +18,7 @@ apt-get install -y --no-install-recommends \
     mmc-utils udisks2 cloud-guest-utils util-linux \
     sudo ca-certificates locales tzdata bash-completion \
     network-manager iproute2 net-tools iputils-ping iw rfkill ethtool \
+    chrony \
     openssh-server openssh-client curl wget tcpdump socat iperf3 \
     dnsutils traceroute mtr-tiny netcat-openbsd nm-tray \
     lxqt sddm sddm-theme-debian-maui qterminal pcmanfm-qt \
@@ -84,6 +85,22 @@ EOF
 echo "/usr/bin/sddm" > /etc/X11/default-display-manager
 chmod 0755 /usr/local/bin/e11-display-rotate.sh 2>/dev/null || true
 
+echo "[setup-rootfs] time sync (chrony; E11 无 RTC，靠 NTP 校准开机时间)"
+# E11 无硬件 RTC，重启后系统时间会回到 rootfs 构建日期；改用 chrony 在联网后自动校时。
+# 追加国内 NTP 源（保留默认 ntp.ubuntu.com 池），并确保大偏差时允许步进（makestep）。
+if [ -f /etc/chrony/chrony.conf ]; then
+    if ! grep -q '^pool ntp.aliyun.com' /etc/chrony/chrony.conf; then
+        printf '\n# E11: CN NTP sources (no RTC; sync after network comes up)\npool ntp.aliyun.com iburst maxsources 4\npool cn.pool.ntp.org iburst maxsources 4\n' >> /etc/chrony/chrony.conf
+    fi
+    if ! grep -q '^makestep' /etc/chrony/chrony.conf; then
+        echo 'makestep 1 3' >> /etc/chrony/chrony.conf
+    fi
+    grep -q '^pool ntp.aliyun.com' /etc/chrony/chrony.conf
+    grep -q '^makestep' /etc/chrony/chrony.conf
+else
+    echo "chrony.conf missing after package install" >&2; exit 1
+fi
+
 echo "[setup-rootfs] enable services"
 # NetworkManager 系统连接文件权限要求 0600（overlay 经 cp -a 带入，显式确保）
 chmod 0600 /etc/NetworkManager/system-connections/e11-eth0.nmconnection
@@ -94,6 +111,10 @@ systemctl enable ssh.socket
 systemctl disable ssh.service 2>/dev/null || true
 systemctl enable NetworkManager.service
 systemctl enable systemd-resolved.service
+# chrony 与 systemd-timesyncd 互斥；镜像未装 timesyncd，仍显式禁用避免冲突
+systemctl disable systemd-timesyncd.service 2>/dev/null || true
+systemctl enable chrony.service
+systemctl is-enabled chrony.service >/dev/null
 systemctl enable serial-getty@ttyS2.service
 systemctl enable e11-data-init.service
 systemctl enable bluetooth.service 2>/dev/null || true
