@@ -1,0 +1,47 @@
+#!/bin/bash
+set -eu
+unit=e11panel-runtime.service
+workers() {
+ for role in nasctl localvoice qwen wake; do
+  extra=()
+  case "$role" in
+    nasctl) extra=(-p IPAddressDeny=any -p IPAddressAllow=localhost -p MemoryMax=64M);;
+    localvoice) extra=(-p PrivateNetwork=yes -p RestrictAddressFamilies=AF_UNIX -p MemoryMax=420M);;
+    wake) extra=(-p PrivateNetwork=yes -p RestrictAddressFamilies=AF_UNIX -p MemoryMax=175M);;
+    qwen) extra=(-p PrivateDevices=yes -p MemoryMax=96M);;
+  esac
+  if test "$role" != qwen; then
+    extra+=(-p "InaccessiblePaths=-/home/admin/e11-talk57/cfg -/vol1/1000/.e11-panel/cfg")
+  fi
+  systemd-run --collect --unit="e11studio-$role" -p "RuntimeDirectory=e11studio-$role" -p RuntimeDirectoryMode=0700 \
+    -p User=admin -p SupplementaryGroups=audio -p UMask=0077 -p PrivateTmp=yes -p ProtectSystem=strict \
+    -p ProtectHome=read-only -p NoNewPrivileges=yes -p LimitCORE=0 -p Restart=on-failure -p RestartSec=3 \
+    -p "BindsTo=$unit" -p "After=$unit" -p "ReadWritePaths=/run/e11panel" "${extra[@]}" \
+    /usr/bin/python3 -Bu "$TRIM_APPDEST/server/worker.py" "$role" || echo "Unavailable: $role" >&2
+ done
+}
+case "$1" in
+ start)
+  test -d /proc/device-tree/e11-camera-test
+  test "$(id -u admin)" = 1000
+  test -d /vol1/1000
+  systemctl is-active --quiet "$unit" && exit 0
+  ln -sfn /run/e11panel/app.sock "$TRIM_APPDEST/app.sock"
+  systemd-run --setenv="PATH=$TRIM_APPDEST/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" --property=RuntimeDirectory=e11panel --property=RuntimeDirectoryMode=0711 --collect --unit="$unit" --property=User=admin --property=SupplementaryGroups="audio video input" --property=UMask=0077 --property=NoNewPrivileges=yes --property=PrivateTmp=yes --property=KillMode=mixed --property=TimeoutStopSec=20 --property=Restart=on-failure --property=RestartSec=4 --property=WorkingDirectory="$TRIM_APPDEST" /usr/bin/python3 -B "$TRIM_APPDEST/server/panel.py"
+  workers
+  systemd-run --collect --unit=e11studio-screen -p RuntimeDirectory=e11studio-screen -p RuntimeDirectoryMode=0711 \
+    -p UMask=0077 -p BindsTo="$unit" -p After="$unit" -p ProtectSystem=strict -p ProtectHome=yes \
+    -p NoNewPrivileges=yes -p PrivateNetwork=yes -p PrivateTmp=yes -p RestrictAddressFamilies=AF_UNIX \
+    -p LimitCORE=0 -p MemoryMax=80M -p TimeoutStopSec=8 -p 'InaccessiblePaths=-/vol1/1000' \
+    /usr/bin/python3 -IuB -c 'import sys,hashlib; data=open(sys.argv[1],"rb").read(65536); hashlib.sha256(data).hexdigest()=="031c1ad92b03a1bf33a125dd3d4a1c2a46e5bd97cfca7b50ffda4f1a7b9b1f9e" or sys.exit(1); exec(compile(data,"screen.py","exec"))' "$TRIM_APPDEST/server/screen.py" || echo 'Unavailable: screen' >&2
+  ;;
+ stop)
+  systemctl stop e11studio-screen.service || true
+  systemctl stop e11studio-{wake,localvoice,qwen,nasctl}.service || true
+  systemctl stop "$unit" || true
+  if test -L "$TRIM_APPDEST/app.sock"; then unlink "$TRIM_APPDEST/app.sock"; fi
+  systemctl try-restart e11-volkeys.service || true
+  ;;
+ status) systemctl is-active --quiet "$unit" || exit 3 ;;
+ *) exit 1 ;;
+esac

@@ -1,0 +1,15 @@
+[Unit]
+Description=E11 physical volume keys -> ALSA volume
+After=sound.target e11-audio.service
+Wants=e11-audio.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/e11-volkeys.py
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

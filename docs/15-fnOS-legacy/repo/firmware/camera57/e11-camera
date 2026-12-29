@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+umask 077
+D=/usr/local/lib/e11-gc2083
+export PATH=$D:/usr/sbin:/usr/bin:/sbin:/bin
+export LD_LIBRARY_PATH=$D
+if [ "${1:-}" = setup ]; then
+ test "$(uname -r)" = 6.18.18.c1202-trim
+ test -d /proc/device-tree/e11-camera-test
+ for m in phy-rockchip-inno-csidphy v4l2-async v4l2-fwnode videobuf2-v4l2 videobuf2-dma-contig; do modprobe "$m"; done
+ for m in e11gc dw-mipi-csi2rx rockchip-cif; do
+  test -d "/sys/module/$(echo "$m"|tr - _)" || insmod "$D/$m.ko"
+ done
+ udevadm settle --timeout=12
+fi
+V=$(grep -lx rkcif-mipi0-id0 /sys/class/video4linux/video*/name | head -1)
+test -n "$V"
+V=/dev/$(basename "$(dirname "$V")")
+case "${1:-}" in
+setup)
+ for m in /dev/media*; do
+  if media-ctl -d "$m" -p | grep -q e11-gc2083; then
+   media-ctl -d "$m" -V '"dw-mipi-csi2rx fdfb0000.csi":0 [fmt:SRGGB10_1X10/1920x1080 field:none]'
+   media-ctl -d "$m" -V '"rkcif-mipi0":0 [fmt:SRGGB10_1X10/1920x1080 field:none]'
+   v4l2-ctl -d "$V" --set-fmt-video=width=1920,height=1080,pixelformat=RG10
+   echo "GC2083 $V ready"
+   exit 0
+  fi
+ done
+ exit 1;;
+test) timeout 12 v4l2-ctl -d "$V" --stream-mmap=4 --stream-count=120 --stream-to=/dev/null;;
+jpg)
+ t=$(mktemp -d /run/e11cam.XXXXXX)
+ trap 'rm -f "$t/frame" "$t/image.ppm"; rmdir "$t"' EXIT
+ timeout 8 v4l2-ctl -d "$V" --stream-mmap=4 --stream-skip=4 --stream-count=1 --stream-to="$t/frame" >&2
+ test "$(stat -c%s "$t/frame")" = 4147200
+ develop <"$t/frame" >"$t/image.ppm"
+ ffmpeg -nostdin -loglevel error -i "$t/image.ppm" -q:v 2 -frames:v 1 -f mjpeg pipe:1;;
+*) echo "Usage: e11-camera jpg > frame.jpg  |  e11-camera test" >&2;exit 2;;
+esac

@@ -1,0 +1,32 @@
+[
+  {
+    "kind": "lib",
+    "url": "https://files.pythonhosted.org/packages/82/3c/9159e0be20f0a1e0ab1f08e8150539cc2c73320f2adc6f1213a528f2bc05/sherpa_onnx-2.0.4-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+    "sha256": "54bc9210a9b0c2a9d5aae54c2e5bccd0459709ecb2aae71c76bcf9f62b8733ff",
+    "size": 4904226
+  },
+  {
+    "kind": "lib",
+    "url": "https://files.pythonhosted.org/packages/5a/70/2f2e7e829a55e445dd63ab1833e4fdb7853f22eb35d165dff7175356ffec/sherpa_onnx_core-2.0.4-py3-none-manylinux2014_aarch64.whl",
+    "sha256": "a3660eb06de68740740877fc9362ef871f2ea37f9bc4b9daf1b6309f5ede54a0",
+    "size": 14456127
+  },
+  {
+    "kind": "model",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2",
+    "sha256": "b2f7c89690dc8ce4c6ed6afeab7cd800c36ad1421fb6b6302b4a4b194cf7f35f",
+    "size": 32654866
+  },
+  {
+    "kind": "asr",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16.tar.bz2",
+    "sha256": "6a71c0cc442ba85ac1455ca23e4561e2a1ef18e55269a184a649d54e9cd0524c",
+    "size": 50536402
+  },
+  {
+    "kind": "tts",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-xiao_ya-medium-int8.tar.bz2",
+    "sha256": "eab027e194e70289233cf12308373611fa4e2e96ef2d97354ef433ab663d831f",
+    "size": 14016124
+  }
+]

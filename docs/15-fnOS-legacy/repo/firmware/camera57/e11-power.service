@@ -1,0 +1,11 @@
+[Unit]
+Description=E11 RK809 double press power key
+After=e11-io.service
+ConditionPathExists=/proc/device-tree/e11-camera-test
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/e11-gc2083/power57.py
+Restart=on-failure
+RestartSec=15
+[Install]
+WantedBy=multi-user.target

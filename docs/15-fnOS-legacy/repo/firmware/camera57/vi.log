@@ -1,0 +1,41 @@
+avdd=1 pwdn=1 ir=0 en=0
+0x30/0x3107 read: No such device or address
+0x30/0x3108 read: No such device or address
+0x37/0x03f0 0x20
+0x37/0x03f1 0058: 00000000
+005c: 00000000
+0064: 00001000
+006c: 00000011
+gpiochip3: 32 GPIOs, parent: platform/fe760000.gpio, gpio3:
+ gpio-22  (                    |E11-ID              ) out lo 
+ gpio-24  (                    |E11-ID              ) out hi 
+ gpio-25  (                    |E11-ID              ) out hi 
+
+gpiochip4: 32 GPIOs, parent: platform/fe770000.gpio, gpio4:
+1
+0x83
+avdd=1 pwdn=1 ir=0 en=0
+0x30/0x3107 read: No such device or address
+0x30/0x3108 read: No such device or address
+0x37/0x03f0 0x20
+0x37/0x03f1      0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
+30: -- -- -- -- -- -- -- 37 -- -- -- -- -- -- -- -- 
+0x83
+avdd=1 pwdn=0 ir=0 en=0
+0x30/0x3107 read: No such device or address
+0x30/0x3108 read: No such device or address
+0x37/0x03f0 read: No such device or address
+0x37/0x03f1 read: No such device or address
+     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
+avdd=1 pwdn=1 ir=0 en=0
+0x30/0x3107 read: No such device or address
+0x30/0x3108 read: No such device or address
+0x37/0x03f0 0x20
+0x37/0x03f1      0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
+30: -- -- -- -- -- -- -- 37 -- -- -- -- -- -- -- -- 
+0x83
+avdd=0 pwdn=1 ir=0 en=0
+0x30/0x3107 read: No such device or address
+0x30/0x3108 read: No such device or address
+0x37/0x03f0 0x20
+0x37/0x03f1 

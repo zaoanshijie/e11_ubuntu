@@ -1,0 +1,85 @@
+const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('assert');
+(async()=>{
+const b=await chromium.launch({channel:'chrome',headless:true})
+try{
+let p=await b.newPage({viewport:{width:1240,height:920}})
+let errors=[]
+p.on('pageerror',e=>{errors.push(e);console.log(e)})
+p.on('dialog',d=>d.accept())
+let studio={setup:{stage:'loading',percent:47,text:'正在安装离线唤醒'},reason:'请稍候',word:'小飞小飞',cloud:false,turns:10,sensitivity:'normal',base_url:'',model:'',enabled:false,enable_tools:true}
+let state={temp:48.9,free:6.8,track:'',playing:false,volume:128,services:{},cfg:{music:'Music',photo:'Photos/E11',video:'Videos/E11',mode:'顺序播放',step:3,answer:'拍照',audio:true}}
+await p.route('**/*',route=>{
+ if(route.request().method()==='GET')return route.fulfill({path:route.request().url().endsWith('.png')?'e11studio/ICON.PNG':'e11studio/app/server/index.html'})
+ let {op,value}=route.request().postDataJSON()
+ if(op==='studio.screen')return route.fulfill({json:{mode:value||'console'}})
+ if(op==='studio.test')return route.fulfill({json:{ms:380,model:value.model}})
+ if(op==='studio.preview')return route.fulfill({json:{ms:480,wav:'UklGRg=='}})
+ if(op==='studio.retry'){studio.setup={stage:'ready',percent:100};studio.reason=''}
+ if(op==='studio.save')Object.assign(studio,value)
+ if(op==='studio.start')studio.enabled=true
+ if(op==='studio.stop')studio.enabled=false
+ return route.fulfill({json:op==='state'?state:op.startsWith('studio.')?studio:{files:[]}})
+})
+p.setDefaultTimeout(3200)
+await p.goto('https://e11.test/app/e11panel/')
+await p.waitForTimeout(400)
+assert(await p.isDisabled('#toggleVoice'))
+await p.screenshot({path:'dist/Studio-setup.png',fullPage:true})
+studio.setup={stage:'error',percent:0,text:'请检查网络后重试'}
+await p.evaluate(()=>refreshStudio())
+assert.equal(await p.innerText('#setupAction'),'重试部署')
+await p.click('#setupAction')
+await p.waitForFunction(()=>!document.getElementById('toggleVoice').disabled)
+assert.equal(await p.innerText('#setupTitle'),'本地功能已就绪')
+await p.screenshot({path:'dist/Studio-ready.png',fullPage:true})
+await p.click('#setupAction')
+assert(await p.isVisible('#music'))
+await p.click('#tabassistant')
+await p.click('#onlineAI')
+await p.fill('#word','你好小飞')
+await p.fill('#base','https://example.com/v1')
+await p.fill('#model','test-model')
+await p.fill('#secret','only-mock')
+await p.click('#testChat')
+await p.waitForSelector('#chatResult[data-ok=yes]')
+assert((await p.innerText('#chatResult')).includes('test-model'))
+assert(!studio.cloud)
+await p.fill('#model','test-model-2')
+assert.equal(await p.innerText('#chatResult'),'')
+await p.click('#ttsCloud')
+await p.selectOption('#voicePick','xunanchuan_v3.1')
+assert.equal(await p.inputValue('#voiceId'),'xunanchuan_v3.1')
+await p.click('#testSpeech')
+await p.waitForSelector('#ttsResult[data-ok=yes]')
+assert(await p.isVisible('#sampleAudio'))
+await p.click('#modes [data-mode=both]')
+await p.waitForSelector('#facePreview[data-mode=both]')
+assert.equal(await p.locator('#monitor').count(),1)
+await p.screenshot({path:'dist/Studio-cloud.png',fullPage:true})
+await p.click('#ttsLocal')
+await p.click('#save')
+await p.waitForTimeout(120)
+assert.equal(studio.word,'你好小飞')
+await p.click('#toggleVoice')
+await p.waitForTimeout(150)
+assert(studio.enabled)
+await p.click('#toggleVoice')
+for(let w of [390,820,1100]){
+ await p.setViewportSize({width:w,height:850})
+ for(let t of ['assistant','music','camera','buttons']){
+  await p.click('#tab'+t)
+  assert(await p.isVisible('#'+t))
+  let over=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
+  assert.equal(over,0,t+' overflow at '+w)
+  if(w===390&&t==='assistant')await p.screenshot({path:'dist/mobile-setup.png',fullPage:true})
+ }
+}
+await p.goto('https://e11.test/')
+await p.fill('#pin','mock')
+await p.click('#login button')
+await p.waitForSelector('#music')
+assert(!await p.isVisible('#tabassistant'))
+assert.equal(errors.length,0)
+console.log('PASS')
+}finally{await b.close()}
+})()

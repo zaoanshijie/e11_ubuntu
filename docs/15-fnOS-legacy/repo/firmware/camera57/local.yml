@@ -1,0 +1,18 @@
+moq: false
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+api: false
+metrics: false
+pprof: false
+playback: false
+paths:
+  e11:
+    runOnDemand: /usr/local/lib/e11-gc2083/publish
+    runOnDemandStartTimeout: 20s
+    runOnDemandCloseAfter: 5s
+    overridePublisher: false
+

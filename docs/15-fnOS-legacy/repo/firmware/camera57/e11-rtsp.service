@@ -1,0 +1,19 @@
+[Unit]
+Description=E11 local on-demand RTSP for EasyNVR
+Requires=e11-gc2083.service
+After=e11-gc2083.service
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=video
+WorkingDirectory=/usr/local/lib/e11-gc2083
+ExecStart=/usr/local/lib/e11-gc2083/mediamtx /usr/local/lib/e11-gc2083/local.yml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+TimeoutStopSec=8
+[Install]
+WantedBy=multi-user.target

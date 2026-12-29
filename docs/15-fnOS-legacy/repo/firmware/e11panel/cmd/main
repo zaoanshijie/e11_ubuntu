@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+unit=e11panel-runtime.service
+case "$1" in
+ start)
+  test -d /proc/device-tree/e11-camera-test
+  test "$(id -u admin)" = 1000
+  test -d /vol1/1000
+  systemctl is-active --quiet "$unit" && exit 0
+  ln -sfn /run/e11panel/app.sock "$TRIM_APPDEST/app.sock"
+  systemd-run --property=RuntimeDirectory=e11panel --property=RuntimeDirectoryMode=0711 --collect --unit="$unit" --property=User=admin --property=SupplementaryGroups="audio video input" --property=UMask=0077 --property=NoNewPrivileges=yes --property=PrivateTmp=yes --property=KillMode=mixed --property=TimeoutStopSec=20 --property=Restart=on-failure --property=RestartSec=4 --property=WorkingDirectory="$TRIM_APPDEST" /usr/bin/python3 -B "$TRIM_APPDEST/server/panel.py"
+  ;;
+ stop)
+  systemctl stop "$unit" || true
+  if test -L "$TRIM_APPDEST/app.sock"; then unlink "$TRIM_APPDEST/app.sock"; fi
+  systemctl try-restart e11-volkeys.service || true
+  ;;
+ status) systemctl is-active --quiet "$unit" || exit 3 ;;
+ *) exit 1 ;;
+esac

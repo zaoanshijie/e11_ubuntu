@@ -1,0 +1,13 @@
+/* Based on Linux rk356x-base.dtsi and stock E11 I2C2 M1. Only for verified base.dtb. */
+&{/pinctrl/i2c2} {
+  e11bus: i2c2m1-xfer { rockchip,pins = <4 13 1 0xbb 4 12 1 0xbb>; };
+};
+&{/pinctrl/cam} {
+  e11clk: cam-clkout0 { rockchip,pins = <4 7 1 0xb6>; };
+};
+&{/i2c@fe5b0000} {
+ status="okay";
+ pinctrl-0=<&e11bus &e11clk>;
+ clock-frequency=<100000>;
+};
+

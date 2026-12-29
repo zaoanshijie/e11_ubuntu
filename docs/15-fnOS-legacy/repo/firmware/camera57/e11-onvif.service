@@ -1,0 +1,23 @@
+[Unit]
+Description=E11 horizontal ONVIF adapter
+After=e11-io.service e11-rtsp.service
+Wants=e11-io.service e11-rtsp.service
+ConditionPathExists=/proc/device-tree/e11-camera-test
+[Service]
+ExecStart=/usr/bin/python3 -B /usr/local/lib/e11-gc2083/onvif57.py
+StateDirectory=e11-pan
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/spidev3.0 rw
+DeviceAllow=/dev/gpiochip3 rw
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=E11 GC2083 RAW10 capture pipeline
+After=systemd-modules-load.service local-fs.target
+ConditionPathExists=/proc/device-tree/e11-camera-test
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/e11-camera setup
+TimeoutStartSec=35
+[Install]
+WantedBy=multi-user.target

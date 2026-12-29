@@ -1,0 +1,14 @@
+appname = e11panel
+version = 2.3.0
+display_name = E11 Studio
+desc = 小飞智能语音、模型管理、本机音乐、录像、云台和按键。首次启动自动准备本地语音，无需云端账号。适用于已完成 E11 硬件适配的 fnOS。支持飞牛桌面窗口和原生目录选择。
+platform = arm
+source = thirdparty
+maintainer = E11 Project
+distributor = E11 Project
+desktop_uidir = ui
+desktop_applaunchname = e11panel.Application
+service_port = 18657
+checkport = true
+ctl_stop = true
+micro_app = true

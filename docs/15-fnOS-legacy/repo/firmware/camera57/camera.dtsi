@@ -1,0 +1,42 @@
+/* Based on Linux rk356x-base.dtsi and stock E11 I2C2 M1. Only for verified base.dtb. */
+&{/pinctrl/i2c2} {
+  e11bus: i2c2m1-xfer { rockchip,pins = <4 13 1 0xbb 4 12 1 0xbb>; };
+};
+&{/pinctrl/cam} {
+  e11clk: cam-clkout0 { rockchip,pins = <4 7 1 0xb6>; };
+};
+&{/i2c@fe5b0000} {
+ status="okay";
+ pinctrl-0=<&e11bus &e11clk>;
+ clock-frequency=<100000>;
+};
+&{/phy@fe870000} { status="okay"; phandle=<0x501>; };
+/ {
+ iommu@fdfe0800 {
+  compatible="rockchip,rk3568-iommu"; reg=<0 0xfdfe0800 0 0x100>;
+  interrupts=<0 146 4>; clocks=<0x12 206 0x12 207>; clock-names="aclk","iface";
+  #iommu-cells=<0>; power-domains=<0x14 8>; rockchip,disable-mmu-reset;
+  phandle=<0x502>;
+ };
+ video-capture@fdfe0000 {
+  compatible="rockchip,rk3568-vicap"; reg=<0 0xfdfe0000 0 0x200>;
+  interrupts=<0 146 4>; assigned-clocks=<0x12 208>; assigned-clock-rates=<300000000>;
+  clocks=<0x12 206 0x12 207 0x12 208 0x12 209>; clock-names="aclk","hclk","dclk","iclk";
+  iommus=<0x502>; power-domains=<0x14 8>;
+  resets=<0x12 247 0x12 248 0x12 249 0x12 251 0x12 250>;
+  reset-names="arst","hrst","drst","prst","irst"; rockchip,grf=<0x1f>;
+  ports { #address-cells=<1>; #size-cells=<0>;
+   port@0 {reg=<0>;};
+   port@1 {reg=<1>; cifin: endpoint { remote-endpoint=<&csiout>; }; };
+  };
+ };
+ csi@fdfb0000 {
+  compatible="rockchip,rk3568-mipi-csi2"; reg=<0 0xfdfb0000 0 0x10000>;
+  interrupts=<0 8 4 0 9 4>; clocks=<0x12 213>; clock-names="pclk";
+  phys=<0x501>; resets=<0x12 255>; power-domains=<0x14 8>;
+  ports { #address-cells=<1>; #size-cells=<0>;
+   port@0 {reg=<0>; csiin: endpoint { data-lanes=<1 2>; bus-type=<4>; };};
+   port@1 {reg=<1>; csiout: endpoint { remote-endpoint=<&cifin>; };};
+  };
+ };
+};

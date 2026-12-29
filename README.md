@@ -13,6 +13,8 @@
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)（DTS 校验 → 内核/模块 → rootfs → 镜像组装）
 - 文档入口：[`docs/00-索引.md`](docs/00-索引.md)；当前状态：[`docs/02-工程状态.md`](docs/02-工程状态.md)
 - 下任 LLM 交接入口（总任务/架构/进度/待办/操作要点）：[`docs/14-交接总览.md`](docs/14-交接总览.md)
+- 工具使用手册（串口桥 / SSH / U-Boot 控制台 / 刷机 / 构建 CI / 按键标定 / 旧工程工具）：[`docs/16-工具使用手册.md`](docs/16-工具使用手册.md)
+- 旧工程归档（原 fnOS / E11 Studio 全量文档与工具源码，已停止维护）：[`docs/15-fnOS-legacy/README.md`](docs/15-fnOS-legacy/README.md)
 - **完整刷机流程**：[`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
 - U-Boot 源码重建（实验性）：[`uboot/README.md`](uboot/README.md)
@@ -101,8 +103,9 @@ scripts/
 rootfs/setup-rootfs.sh        chroot 内安装与系统配置（LXQt/SDDM 自动登录、SSH socket、账号/组、网络、串口控制台、e11-data-init 使能、诊断工具集）
 rootfs/overlay/               覆盖进 rootfs 的文件（fstab、e11-data-init 脚本与服务、LXQt 显示旋转自启动）
 tools/windows/                Windows U 盘烧录工具：图形界面脚本 e11-usb-flasher.ps1、flash-usb.cmd、README（Release 打包时附带 zstd.exe）
+tools/console/                串口桥客户端与按键采样工具：serial_bridge_console.py、e11_serial.py、keyraw.py
 drivers/                      驱动源码：npu/（rknpu 0.9.8 树外模块 + librknnrt 2.5.0/rknn_bench，已接入构建）/ panel / audio / camera / wifi
-docs/                         工程说明、状态、实施细则、移植指南、硬件基线、构建产物、验证回退、分区与刷机流程、NPU 移植实施（13）
+docs/                         工程说明、状态、实施细则、移植指南、硬件基线、构建产物、验证回退、分区与刷机流程、NPU 移植实施（13）、交接总览（14）、旧工程归档（15-fnOS-legacy/）、工具使用手册（16）
 THIRD-PARTY-NOTICES.md        上游来源与许可证说明
 ```
 

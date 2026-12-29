@@ -1,0 +1,29 @@
+#!/bin/bash
+set -eu
+umask 077
+# 存储卷选择：优先 /vol1（与试验机一致），没有则退到 /vol2
+# 正式机的 /vol1 是 USB 外接盘，盘不在时也能拍照
+if mountpoint -q /vol1; then
+  BASE=/vol1/1000
+elif mountpoint -q /vol2; then
+  BASE=/vol2/1000
+else
+  echo "e11-snap: 没有可用的存储卷（/vol1 或 /vol2）" >&2
+  exit 1
+fi
+cd "$BASE"
+mkdir -p Photos/E11
+cd Photos/E11
+f=$(date +E11_%Y%m%d_%H%M%S_%3N.jpg)
+t=$(mktemp .tmp.XXXXXX)
+trap 'rm -f "$t"' EXIT
+# 首选 1080p 直拍；采集设备忙时退而从 RTSP 流截 960x540
+if ! /usr/local/sbin/e11-camera jpg >"$t" 2>/dev/null || ! test -s "$t"; then
+  timeout 15 ffmpeg -loglevel error -nostdin -rtsp_transport tcp \
+    -i rtsp://127.0.0.1:8554/e11 -frames:v 1 -q:v 2 -f mjpeg pipe:1 >"$t"
+fi
+test -s "$t"
+mv "$t" "$f"
+# 显式给相册可读权限（umask 077 会让文件变成 0000，其他应用可能读不到）
+chmod 644 "$f" 2>/dev/null || true
+echo "Photo saved $f"

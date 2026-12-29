@@ -1,0 +1,8 @@
+#!/bin/bash
+set -eo pipefail
+D=/usr/local/lib/e11-gc2083
+V=$(grep -lx rkcif-mipi0-id0 /sys/class/video4linux/video*/name | head -1)
+test -n "$V"
+V=/dev/$(basename "$(dirname "$V")")
+"$D/develop" "$V" | /usr/bin/ffmpeg -nostdin -loglevel warning -filter_threads 1 -f rawvideo -pix_fmt rgb24 -s 960x540 -r 15 -i pipe:0 -an -pix_fmt yuv420p -c:v libx264 -threads 2 -preset ultrafast -tune zerolatency -g 15 -bf 0 -crf 22 -maxrate 2500k -bufsize 2500k -f rtsp -rtsp_transport tcp -pkt_size 1400 rtsp://127.0.0.1:8554/e11
+

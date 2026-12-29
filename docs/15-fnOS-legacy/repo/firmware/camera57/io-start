@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd /sys/bus/platform/drivers/asoc-simple-card
+for i in $(seq 1 25);do [ -d sound ] && [ -d e11-microphones ] && break; sleep 1; done
+if [ "$(cat /proc/asound/card0/id)" = E11PDM ] && [ -d sound ];then
+ echo e11-microphones >unbind
+ echo sound >unbind
+ echo sound >bind
+ echo e11-microphones >bind
+fi
+modprobe spidev
+if [ ! -L /sys/bus/spi/devices/spi3.0/driver ];then
+ grep -qx 'spi:tmi8150b' /sys/bus/spi/devices/spi3.0/modalias
+ echo spidev >/sys/bus/spi/devices/spi3.0/driver_override
+ echo spi3.0 >/sys/bus/spi/drivers/spidev/bind
+fi
+cat /proc/asound/cards

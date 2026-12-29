@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E11 控制面板</title><link rel="icon" href="./icon.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#17292e;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;--accent:#007764;--line:#e5ebed;--dim:#65787e}
+[hidden]{display:none!important}button,input,select{font:inherit;color:inherit;min-width:0}button,select,input{background:white;border:1px solid #dae3e6;border-radius:10px;padding:9px 14px;transition:.18s}button,select{cursor:pointer}button:hover{background:#e3f5ef;color:#006956;border-color:#99c8bc}button:active{transform:scale(.97)}button:disabled{opacity:.45;pointer-events:none}input:focus,select:focus,button:focus-visible{outline:2px solid #48bda5;outline-offset:2px}input[type=range]{padding:0;accent-color:#008e76;width:100%}h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:-.5px}h2{font-size:17px}h3{font-size:15px}small,.muted{font-size:13px;color:var(--dim)}b{font-weight:600}svg{width:20px;height:20px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}button svg+span{margin-left:7px}
+.flex,.between,nav,header,.row,.brand{display:flex;align-items:center;gap:12px}.between,header,.row{justify-content:space-between}.grow{flex:1;min-width:0}.wrap{flex-wrap:wrap}.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.primary{background:var(--accent);color:white;border-color:transparent}.primary:hover{background:#075d51;color:white}.soft{background:#e1f5ef;color:#006e5b;border-color:transparent}.plain{background:transparent;border:0}.danger{color:#b52a40;background:#ffebee;border-color:transparent}
+header{padding:16px max(5vw,calc((100% - 1120px)/2));background:white;border-bottom:1px solid var(--line)}.brand{font-size:18px;font-weight:700}.brand img{width:38px;border-radius:12px}.badge{display:inline-flex;align-items:center;gap:7px;font-size:12px;padding:5px 10px;border-radius:20px;color:#00725c;background:#e2f6ee}.badge:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.off{color:#986021;background:#fff1db}
+main{width:min(1120px,90%);margin:32px auto 64px}.stats{display:flex;gap:24px;color:var(--dim);font-size:13px}.stats b{color:#21373b;margin-left:6px}
+nav{margin:22px 0;gap:5px;overflow:auto}nav button{flex:none;border:0;background:transparent;font-weight:600;color:var(--dim);padding:11px 20px}nav .sel{background:#173c3c;color:white}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.16fr);gap:20px;align-items:start}
+.card{background:white;border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 5px 20px #152f3204;min-width:0}.stack{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}.row{padding:18px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0;padding-bottom:2px}.row p{margin-top:4px;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+.hero{background:radial-gradient(circle at 90% 0%,#287e70,transparent 63%),#102e35;color:#fff;border-radius:16px;padding:21px 22px;overflow:hidden;position:relative}.hero small{color:#a9d8ce}.hero h2{font-size:21px;margin:7px 0 0}.wave{height:86px;display:flex;align-items:center;gap:3px;margin:9px 0}.wave i{background:linear-gradient(#b8f3c8,#37c4a4);flex:1;border-radius:3px;opacity:.8}.playing .wave i{animation:breathe .75s ease-in-out infinite alternate}@keyframes breathe{to{transform:scaleY(.35)}}progress{appearance:none;width:100%;height:4px;border:none;border-radius:6px;overflow:hidden;background:#ffffff30}progress::-webkit-progress-bar{background:#ffffff10}progress::-webkit-progress-value{background:#a4f5c4}.controls{justify-content:center;gap:17px;margin:16px 0 8px}.controls button{border-radius:50%;width:44px;height:44px;padding:0}.controls .primary{width:56px;height:56px}.controls svg{width:24px;height:24px}.clock{font-variant-numeric:tabular-nums;font-size:12px;color:#c6e7de}.switch{border-radius:22px;background:#e0e6e7;width:47px;padding:3px;border:none;flex:none}.switch:before{content:"";display:block;background:white;width:21px;height:21px;border-radius:50%;box-shadow:0 1px 4px #1222;transition:.15s}.switch.on{background:#008773}.switch.on:before{transform:translateX(20px)}
+.list{overflow:auto;max-height:448px}.item{display:flex;align-items:center;width:100%;text-align:left;gap:13px;border:0;border-radius:9px;padding:13px 10px}.item.sel{background:#e7f6f0;color:var(--accent)}.icon{width:37px;height:37px;display:grid;place-items:center;border-radius:11px;background:#e6f3f0;color:#007961;flex:none}.empty{text-align:center;padding:55px 8px;color:var(--dim);line-height:2}.empty .icon{margin:0 auto 14px;width:54px;height:54px;border-radius:17px}.empty h3{color:#30464a}.path{overflow-wrap:anywhere;color:#426069;background:#f4f7f8;padding:12px;border-radius:10px;font-size:13px}#screen{aspect-ratio:16/9;background:#112b30;border-radius:14px;display:grid;place-items:center;color:#c3d6d3;overflow:hidden;position:relative}#feed{width:100%;position:absolute}#recinfo{color:#c83949;font-weight:600}
+dialog,.login{border:1px solid var(--line);border-radius:22px;padding:28px;color:inherit;width:min(440px,93vw);box-shadow:0 24px 80px #002a2d1c}dialog::backdrop{background:#09282d66}.login{margin:14vh auto;background:white}.login img{width:60px}.login p{line-height:1.9}.login input{width:100%;padding:14px}#notice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#16393b;color:white;border-radius:13px;padding:13px 22px;max-width:92vw;overflow-wrap:anywhere;z-index:20}#error{padding:12px 16px;background:#fff0dc;color:#994a13;border-radius:12px;margin-bottom:18px}.key{background:#f4f6f7;border-radius:10px;box-shadow:0 3px #dae2e2;padding:9px 13px;font-weight:600}.light{color:var(--accent)}.small{padding:7px 11px;font-size:13px}
+@media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}.stats{gap:12px;font-size:12px}main{margin-top:22px;width:93%}.card{padding:17px}nav button{padding:10px 14px}.brand{font-size:16px}header{padding:12px 4%}.title{align-items:start;flex-direction:column;gap:7px}.row{gap:8px}.list{max-height:360px}.controls{gap:9px}.row select{max-width:49%}nav{margin:16px 0}.hideMobile{display:none}}
+</style>
+<form id="login" class="login stack"><img src="./icon.png"><h1>E11 控制面板</h1><p class="muted">打开飞牛文件管理，在管理员的个人文件夹中查看 <b>E11-面板访问码.txt</b>，输入文件内的访问码。</p><input id="pin" type="password" autocomplete="off" placeholder="面板访问码" required><button class="primary">连接设备</button><small id="hint">仅在可信局域网内使用</small></form>
+<div id="app" hidden>
+<header><div class="brand"><img src="./icon.png">E11 控制面板</div><div class="flex"><span id="online" class="badge">已连接</span><button class="plain small" id="logout">退出</button></div></header>
+<main>
+<div class="between title"><h1 id="heading">本机音箱</h1><div class="stats"><span>核心温度<b id="temp">—</b></span><span>可用空间<b id="free">—</b></span><span class="hideMobile">设备<b>AIUniBOX E11</b></span></div></div>
+<nav id="tabs"></nav>
+<div id="error" hidden class="between"><span id="errText"></span><button class="plain" onclick="send('clear')">关闭</button></div>
+<section class="grid" id="music">
+<div class="card">
+<div class="hero" id="hero"><div class="between"><small id="playstate">等待播放</small><small>本机扬声器</small></div><h2 id="title" class="cut">选择一首音乐</h2><div class="wave" id="wave"></div><progress id="progress" max="1" value="0"></progress><div class="between clock"><span id="elapsed">00:00</span><span id="duration">00:00</span></div></div>
+<div class="flex controls"><button class="plain" title="停止" data-icon="stop" onclick="send('stop')"></button><button class="plain" title="上一首" data-icon="prev" onclick="send('prev')"></button><button id="play" class="primary" title="播放或暂停" onclick="send('toggle')"></button><button class="plain" title="下一首" data-icon="next" onclick="send('next')"></button><button class="plain" title="定时关闭" data-icon="clock" onclick="timerBox()"></button></div>
+<div class="row"><span data-icon="volume"></span><input class="grow" type="range" min="0" max="208" id="volume" aria-label="音箱音量"><b id="vol" style="min-width:44px;text-align:right"></b></div>
+<div class="row"><b>播放模式</b><select id="mode"><option>顺序播放</option><option>随机播放</option><option>列表循环</option><option>单曲循环</option></select></div>
+<div class="row"><div><b>定时停止</b><p id="timerText">未开启</p></div><button class="small" onclick="timerBox()">设置时间</button></div>
+<div class="row"><div><b>此网页同步试听</b><p>关闭网页后，E11 继续播放</p></div><button class="switch" id="monitor" role="switch" aria-label="网页试听" aria-checked="false"></button></div>
+</div>
+<div class="card stack"><div class="between"><h2>音乐文件夹</h2><div class="flex"><button class="plain small" title="刷新曲目" data-icon="refresh" onclick="library()"></button><button class="soft small" onclick="browse('music')">选择目录</button></div></div><div class="path" id="musicPath"></div><button hidden id="chooseTrack" class="soft" onclick="browse('file')">从飞牛文件管理选曲</button><input type="search" id="filter" placeholder="搜索当前目录的曲目"><small id="count"></small><div class="list" id="tracks"></div></div>
+</section>
+<section class="grid" id="camera" hidden>
+<div class="card stack"><div class="between"><h2>实时画面</h2><span id="recinfo"></span><button class="small" id="preview">打开预览</button></div><div id="screen"><span id="videoHint">点击打开预览</span><img id="feed" hidden></div>
+<div class="flex"><button class="grow" onclick="send('pan','left')">← 向左</button><button class="grow" onclick="send('pan','right')">向右 →</button></div>
+<div class="flex"><button class="grow primary" id="snap" data-icon="camera"><span>拍照</span></button><button class="grow" id="record">开始录像</button></div>
+<small>水平云台每次移动一小步，请间隔 1 秒操作。关闭页面后仍会继续录像，请手动停止。</small></div>
+<div class="card"><h2>录像与保存</h2><div class="row"><div><b>录像收音</b><p id="micHint">仅在录像时采集麦克风</p></div><button class="switch" role="switch" aria-label="录像收音" aria-checked="false" id="recMic"></button></div><div class="row"><div class="grow"><b>照片 · JPEG</b><p id="photoPath"></p></div><button class="small" onclick="browse('photo')">选择目录</button></div><div class="row"><div class="grow"><b>录像 · MP4</b><p id="videoPath"></p></div><button class="small" onclick="browse('video')">选择目录</button></div><div class="row"><div><b>最近保存</b><p id="saved"></p></div></div><div class="row"><p>空闲抓拍最高 1920 × 1080。预览或录像时可能使用 960 × 540 视频帧。录像为 15 帧/秒，开启收音时包含 AAC 音轨。空间低于 512 MB 自动停止录像。</p></div></div>
+</section>
+<section class="grid" id="buttons" hidden>
+<div class="card"><div class="between"><h2>实体按键</h2><span id="keyState" class="badge"></span></div>
+<div class="row"><div><b>接听键</b><p>短按一次执行</p></div><select id="answer"><option>拍照</option><option>播放 / 暂停</option><option>下一首</option><option>录像 / 停止</option></select></div>
+<div class="row"><div><b>音量 ＋ / −</b><p>每次调节的音量步长</p></div><select id="step"><option value="1">1 dB</option><option value="2">2 dB</option><option value="3">3 dB</option><option value="5">5 dB</option></select></div>
+<div class="row"><div><b>电源键</b><p>单击无操作，3 秒内短按两次正常关机。请勿长按。</p></div><span class="key">固定</span></div>
+<div class="row"><small>设置自动保存。停用面板服务后，原按键程序接管，接听键恢复拍照，音量步长恢复 3 dB。</small></div></div>
+<div class="card"><h2>硬件与服务</h2><div id="services"></div></div>
+</section>
+</main></div>
+<dialog id="folders"><div class="stack"><div class="between"><h2 id="folderTitle"></h2><button class="plain" onclick="$('folders').close()">✕</button></div><div id="here" class="path"></div><button id="up">↑ 上一级</button><div class="list" id="dirs"></div><div class="flex"><input id="newdir" class="grow" placeholder="可选 · 新建文件夹名称"></div><small id="folderHint">仅可选择管理员个人文件夹内的目录</small><button class="primary" id="useDir">选择此目录</button></div></dialog>
+<dialog id="timer"><div class="stack"><h2>定时停止音乐</h2><div class="flex"><input id="mins" class="grow" value="30" type="number" min="1" max="1440"><span>分钟</span></div><div class="flex" id="times"></div><div class="between"><button class="plain" onclick="$('timer').close()">返回</button><button onclick="setTimer(0)">取消定时</button><button class="primary" onclick="setTimer(+$('mins').value)">开始计时</button></div></div></dialog>
+<div id="notice" hidden></div>
+<script>
+const $=id=>document.getElementById(id),txt=(id,t)=>$(id).textContent=t
+const icons={music:'M9 18V5L21 3V16M9 18a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0M21 16a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0',camera:'M3 6H7L9 3H15L17 6H21V20H3ZM16 13a4 4 0 1 1-8 0a4 4 0 1 1 8 0',buttons:'M3 7H7M11 7H21M3 17H13M17 17H21M11 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0',folder:'M2 5H9L12 8H22V20H2Z',volume:'M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 6Q25 12 19 18',refresh:'M20 10A8 8 0 1 0 19 16M20 4V10H14',prev:'M5 5V19M19 5L8 12L19 19Z',next:'M19 5V19M5 5L16 12L5 19Z',play:'M6 4L20 12L6 20Z',pause:'M8 5V19M16 5V19',stop:'M6 6H18V18H6Z',clock:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7V12L15 14'}
+const icon=i=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[i]+'"/></svg>'
+document.querySelectorAll('[data-icon]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.icon)))
+for(let i=0;i<69;i++)$('wave').insertAdjacentHTML('beforeend','<i style="animation-delay:-'+(i%11)/9+'s;height:'+(8+Math.abs(Math.cos(i*.27)*Math.sin(i*1.79))*78)+'%"></i>')
+const desktop=location.pathname.startsWith('/app/e11panel')
+const prefix=desktop?'/app/e11panel':''
+const native=desktop&&window.parent!==window
+let host=native?import('/app/e11panel/trim.js').then(async({TrimApp})=>{
+ const sdk=new TrimApp();await sdk.ready();return sdk.isStandaloneWeb?null:sdk
+}).catch(()=>null):Promise.resolve(null)
+if(desktop){
+ $('login').hidden=true;$('logout').hidden=true
+ $('pin').disabled=true
+}
+let token=desktop?'desktop':sessionStorage.e11||'',s,tab='music',songs=[],notifyTimer,busy=false,dragging=false
+const names={music:'本机音箱',camera:'摄像头',buttons:'按键与状态'}
+function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
+for(let [k,name] of Object.entries(names)){
+ let b=button('',()=>{if(k!=='camera')closePreview();tab=k;txt('heading',name)
+ for(let key in names){$(key).hidden=k!==key;$('tab'+key).classList.toggle('sel',key===k)}})
+ b.id='tab'+k;b.innerHTML=icon(k)+'<span>'+name+'</span>';$('tabs').append(b)
+}
+$('tabmusic').className='sel'
+function notify(t){clearTimeout(notifyTimer);txt('notice',t);$('notice').hidden=false;notifyTimer=setTimeout(()=>$('notice').hidden=true,4000)}
+function fmt(sec){sec=Math.max(0,Math.floor(sec||0));return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].slice(sec>=3600?0:1).map(n=>String(n).padStart(2,'0')).join(':')}
+const pathText=p=>'个人文件夹 / '+p.split('/').join(' / ')
+async function request(path,body,signal){
+ let r=await fetch(prefix+path,{method:'POST',headers:{...(desktop?{'X-E11-Desktop':'1'}:{Authorization:'Bearer '+token}),'Content-Type':'application/json'},body:JSON.stringify(body),signal})
+ if(!r.ok){if(!desktop&&r.status===401){sessionStorage.removeItem('e11');$('login').hidden=false;$('app').hidden=true;token=''}throw Error((await r.json()).error)}
+ return r
+}
+async function api(op,value,extra={}){return (await request('/api',{op,value,...extra})).json()}
+async function send(op,value,extra){try{let res=await api(op,value,extra);if(res.saved)notify('已保存到 '+pathText(res.saved));await poll();return true}catch(e){notify(e.message);return false}}
+function badge(e,ok,label){e.className='badge'+(ok?'':' off');e.textContent=label||(ok?'正常':'未就绪')}
+function render(){
+ let running=s.playing&&!s.paused
+ $('hero').classList.toggle('playing',running)
+ txt('playstate',running?'正在播放':s.paused?'已暂停':'等待播放')
+ txt('title',s.track||'选择一首音乐');$('play').innerHTML=icon(running?'pause':'play')
+ txt('elapsed',fmt(s.elapsed));txt('duration',fmt(s.duration));$('progress').value=s.duration?s.elapsed/s.duration:0
+ txt('timerText',s.deadline?'剩余 '+fmt(s.deadline-s.now):'未开启')
+ if(!dragging&&s.volume!==null){$('volume').value=s.volume;txt('vol',Math.round(s.volume/2.08)+'%')}
+ for(let k of ['mode','answer','step'])if(document.activeElement!==$(k))$(k).value=s.cfg[k]
+ for(let k of ['music','photo','video'])txt(k+'Path',pathText(s.cfg[k]))
+ txt('free',(s.free??'—')+' GB');txt('temp',(s.temp??'—')+' °C')
+ txt('saved',s.last?pathText(s.last):'本次运行暂无文件')
+ txt('record',s.rec?'停止录像':'开始录像');$('record').className='grow '+(s.rec?'danger':'')
+ $('recMic').disabled=!!s.rec
+ $('recMic').classList.toggle('on',!!s.cfg.audio)
+ $('recMic').setAttribute('aria-checked',String(!!s.cfg.audio))
+ txt('micHint',!s.cfg.audio?'已关闭 · 仅保存画面':s.rec?'收音中 · 停止录像后可调整':'已开启 · 仅在录像时采集麦克风')
+ txt('recinfo',s.rec?(s.ready?(s.cfg.audio?'● 有声 ':'● 无声 ')+fmt(s.now-s.rec):'正在连接…'):'')
+ $('error').hidden=!s.error;txt('errText',s.error)
+ badge($('keyState'),s.keys,s.keys?'已接管':'原系统控制')
+ const rows=[['扬声器',s.volume!==null],['四路麦克风',s.mic],['摄像头',s.services['e11-gc2083']==='active'],['视频流',s.services['e11-rtsp']==='active'],['水平云台',s.services['e11-onvif']==='active'],['电源键',s.services['e11-power']==='active']]
+ $('services').replaceChildren()
+ for(let [label,ok] of rows){let row=document.createElement('div');row.className='row';row.textContent=label;let e=document.createElement('span');badge(e,ok);row.append(e);$('services').append(row)}
+}
+async function poll(){
+ if(!token||busy)return
+ busy=true
+ try{
+ let prev=s;s=await api('state');if(!desktop)sessionStorage.e11=token
+ $('login').hidden=true;$('app').hidden=false;badge($('online'),true,s.rec?'录像中':'已连接')
+ render()
+ if(!prev||prev.cfg.music!==s.cfg.music)await library()
+ else if(prev.track!==s.track)paintSongs()
+ }catch(e){if(desktop&&!s)notify('无法连接飞牛网关，请使用 admin 重新打开面板');txt('hint',e.message);badge($('online'),false,'连接中断')}finally{busy=false}
+}
+$('login').onsubmit=e=>{e.preventDefault();token=$('pin').value.trim();$('pin').value='';poll()}
+$('logout').onclick=()=>{sessionStorage.removeItem('e11');location.reload()}
+function item(name,i,fn,meta){
+ let b=button('',fn);b.className='item'
+ b.innerHTML='<span class="icon">'+icon(i)+'</span><span class="grow cut"></span><small></small>'
+ b.children[1].textContent=name;b.children[2].textContent=meta||'';b.title=name;return b
+}
+function paintSongs(){
+ let visible=songs.filter(n=>n.toLowerCase().includes($('filter').value.trim().toLowerCase()))
+ txt('count',visible.length+' 首音乐');$('tracks').replaceChildren()
+ if(!visible.length){$('tracks').innerHTML='<div class="empty"><div class="icon">'+icon('music')+'</div><h3>'+(songs.length?'没有匹配的音乐':'文件夹里还没有音乐')+'</h3>'+(songs.length?'请尝试其他关键词':'在飞牛文件管理中将音乐放入当前目录<br>支持 MP3、FLAC、WAV、M4A 等格式')+'</div>';return}
+ for(let n of visible){let b=item(n,'music',()=>send('play',n),n.split('.').pop().toUpperCase());b.classList.toggle('sel',n===s.track);$('tracks').append(b)}
+}
+async function library(){try{songs=(await api('list',s.cfg.music)).files;paintSongs()}catch(e){notify(e.message)}}
+$('filter').oninput=paintSongs
+for(let k of ['mode','answer','step'])$(k).onchange=()=>send(k,k==='step'?+$(k).value:$(k).value)
+$('volume').oninput=e=>{dragging=true;txt('vol',Math.round(+e.target.value/2.08)+'%')}
+$('volume').onchange=async e=>{await send('volume',+e.target.value);dragging=false}
+function timerBox(){$('timer').showModal()}
+for(let n of [15,30,60,90])$('times').append(button(n+' 分',()=>$('mins').value=n))
+async function setTimer(v){if(v!==0&&!$('mins').reportValidity())return;if(await send('timer',v))$('timer').close()}
+let kind,here
+function personal(path){
+ const root='/vol1/1000'
+ path=path.replace(/\/+$/,'')
+ if(path===root)return ''
+ if(!path.startsWith(root+'/'))throw Error('请选择管理员个人文件夹内的项目')
+ return path.slice(root.length+1)
+}
+async function pick(k){
+ const sdk=await Promise.race([host,new Promise(r=>setTimeout(()=>r(null),10000))])
+ if(!sdk)return false
+ const file=k==='file'
+ const options={directory:!file,multiple:false,creatable:!file,sidebarGroup:['myFiles'],title:'选择'+({music:'音乐目录',photo:'照片目录',video:'录像目录',file:'音乐文件'})[k]}
+ if(file)options.accept=['.mp3','.flac','.m4a','.wav','.aac','.ogg','.opus','.ape','.alac','.wma']
+ let paths
+ try{paths=await sdk.pickFile(options)}catch(e){return false}
+ if(!paths?.length)return true
+ try{
+ const parts=personal(paths[0]).split('/')
+ const name=file?parts.pop():null
+ const folder=parts.join('/')
+ await api('list',folder)
+ await api('folder',folder,{kind:file?'music':k})
+ $('filter').value=''
+ if(file)await api('play',name)
+ await poll()
+ if(file||k==='music')await library()
+ }catch(e){notify(e.message)}
+ return true
+}
+$('chooseTrack').hidden=!native
+async function browse(k){
+ if(native){
+  if(!await pick(k))notify('飞牛文件选择器连接失败，请刷新飞牛桌面后重新打开面板')
+  return
+ }
+ if(k==='file')return notify('当前系统未提供文件选择器，请从列表选择音乐')
+ kind=k;txt('folderTitle','选择'+({music:'音乐',photo:'照片',video:'录像'})[k]+'目录');$('folders').showModal();await dir(s.cfg[k])}
+async function dir(p){
+ try{
+ let {dirs}=await api('list',p);here=p;txt('here',pathText(p));$('up').disabled=!p;$('newdir').value='';$('dirs').replaceChildren()
+ for(let n of dirs)$('dirs').append(item(n,'folder',()=>dir([here,n].filter(Boolean).join('/')),'›'))
+ if(!dirs.length)txt('dirs','没有子文件夹')
+ txt('folderHint','仅可选择管理员个人文件夹内的目录')
+ }catch(e){if(p)return dir('');txt('folderHint',e.message)}
+}
+$('up').onclick=()=>dir(here.split('/').slice(0,-1).join('/'))
+$('useDir').onclick=async()=>{
+ let n=$('newdir').value.trim();if(n.includes('/')||n.startsWith('.')||n.startsWith('@'))return txt('folderHint','请输入单层文件夹名称')
+ try{await api('folder',[here,n].filter(Boolean).join('/'),{kind});$('folders').close();$('filter').value='';await poll();if(kind==='music')await library()}catch(e){txt('folderHint',e.message)}
+}
+$('snap').onclick=async()=>{$('snap').disabled=true;await send('photo');$('snap').disabled=false}
+$('recMic').onclick=()=>send('audio',!s.cfg.audio)
+$('record').onclick=async()=>{
+ const stop=!!s.rec
+ $('record').disabled=true
+ txt('record',stop?'正在保存…':'正在连接…')
+ await send(stop?'finish':'record')
+ await poll()
+ $('record').disabled=false
+}
+let pv,frame
+function closePreview(){pv?.abort();pv=null;URL.revokeObjectURL(frame);$('feed').hidden=true;txt('preview','打开预览');txt('videoHint','点击打开预览')}
+$('preview').onclick=async()=>{
+ if(pv)return closePreview()
+ const ctrl=pv=new AbortController()
+ txt('preview','关闭预览');txt('videoHint','正在连接摄像头…')
+ try{
+ let reader=(await request('/preview',{},ctrl.signal)).body.getReader(),buf=new Uint8Array(0)
+ while(true){
+ let {value,done}=await reader.read();if(done)break
+ let temp=new Uint8Array(buf.length+value.length);temp.set(buf);temp.set(value,buf.length);buf=temp
+ let start=-1
+ for(let i=0;i<buf.length-1;i++){
+ if(buf[i]!==255)continue
+ if(buf[i+1]===216)start=i
+ if(start>=0&&buf[i+1]===217){
+ URL.revokeObjectURL(frame);frame=URL.createObjectURL(new Blob([buf.slice(start,i+2)],{type:'image/jpeg'}));$('feed').src=frame;$('feed').hidden=false
+ buf=buf.slice(i+2);i=-1;start=-1
+ }}
+ if(buf.length>4000000)throw Error()
+ }
+ }catch(e){}finally{if(ctrl===pv){closePreview();notify('预览中断，请检查视频服务')}}
+}
+let monitor,ctx
+function disconnect(){monitor?.abort();monitor=null;ctx?.close();ctx=null;$('monitor').classList.remove('on');$('monitor').setAttribute('aria-checked','false')}
+$('monitor').onclick=async()=>{
+ if(monitor)return disconnect()
+ const ctrl=monitor=new AbortController()
+ try{
+ const ac=ctx=new AudioContext()
+ await ac.resume();let reader=(await request('/listen',{},ctrl.signal)).body.getReader()
+ $('monitor').classList.add('on');$('monitor').setAttribute('aria-checked','true')
+ let next=0,rest=new Uint8Array(0)
+ while(true){
+ let {done,value}=await reader.read();if(done)break
+ let bytes=new Uint8Array(rest.length+value.length);bytes.set(rest);bytes.set(value,rest.length)
+ let n=Math.floor(bytes.length/4);rest=bytes.slice(n*4);if(!n)continue
+ let pcm=new Int16Array(bytes.buffer,0,n*2),audio=ac.createBuffer(2,n,48000)
+ for(let ch=0;ch<2;ch++){let out=audio.getChannelData(ch);for(let i=0;i<n;i++)out[i]=pcm[2*i+ch]/32768}
+ if(next>ac.currentTime+.65)continue
+ if(next<ac.currentTime)next=ac.currentTime+.1
+ let src=ac.createBufferSource();src.buffer=audio;src.connect(ac.destination);src.start(next);next+=audio.duration
+ }
+ }catch(e){if(!ctrl.signal.aborted)notify('无法开启网页试听')}finally{if(ctrl===monitor)disconnect()}
+}
+window.addEventListener('pagehide',()=>{disconnect();closePreview()})
+poll();setInterval(poll,1400)
+</script></html>

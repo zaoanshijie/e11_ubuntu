@@ -1,0 +1,32 @@
+[Unit]
+Description=E11 horizontal ONVIF adapter (LAN)
+After=e11-io.service e11-rtsp.service
+Wants=e11-io.service e11-rtsp.service
+ConditionPathExists=/proc/device-tree/e11-camera-test
+
+[Service]
+# 监听所有接口，让局域网里的 EasyNVR 能连上
+# @IP@ 由部署脚本替换成本机实际 IP
+Environment=ONVIF_HOST=0.0.0.0
+Environment=ONVIF_ADVERTISE=@IP@:18089
+Environment=ONVIF_RTSP=rtsp://@IP@:8554/e11
+ExecStart=/usr/bin/python3 -B /usr/local/lib/e11-gc2083/onvif57.py
+StateDirectory=e11-pan
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/spidev3.0 rw
+DeviceAllow=/dev/gpiochip3 rw
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET
+# 沙箱默认只允许本地；这里额外放行局域网段，否则外部连不进来
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAddressAllow=192.168.0.0/16
+
+[Install]
+WantedBy=multi-user.target

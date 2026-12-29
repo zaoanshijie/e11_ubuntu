@@ -1,0 +1,14 @@
+appname = e11panel
+version = 1.2.0
+display_name = E11 控制面板
+desc = AIUniBOX E11 本机音乐、摄像头、水平云台及实体按键。适用于已完成 E11 硬件适配的 fnOS。支持飞牛桌面窗口和原生目录选择。
+platform = arm
+source = thirdparty
+maintainer = E11 Project
+distributor = E11 Project
+desktop_uidir = ui
+desktop_applaunchname = e11panel.Application
+service_port = 18657
+checkport = true
+ctl_stop = true
+micro_app = true

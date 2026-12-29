@@ -1,0 +1,11 @@
+[Unit]
+Description=E11 answer key capture
+After=e11-gc2083.service
+[Service]
+User=admin
+SupplementaryGroups=video
+Type=oneshot
+PrivateTmp=true
+NoNewPrivileges=yes
+ExecStart=/usr/local/sbin/e11-snap
+TimeoutStartSec=28

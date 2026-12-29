@@ -1,0 +1,8 @@
+#!/bin/bash
+name=${0##*/}
+export ALSA_CONFIG_PATH=/home/admin/e11-wake57/audio.conf
+case "$name:$3" in
+ arecord:hw:E11PDM,0) exec /usr/bin/arecord "$1" "$2" e11mic "${@:4}";;
+ aplay:plughw:rockchipi2s1sou,0) exec /usr/bin/aplay "$1" "$2" plug:e11mix "${@:4}";;
+ *) unset ALSA_CONFIG_PATH; exec "/usr/bin/$name" "$@";;
+esac
