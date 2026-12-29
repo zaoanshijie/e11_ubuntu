@@ -1,6 +1,6 @@
 # 按键启动模式（keymode：音量+ → Loader，音量- → Maskrom）
 
-> 更新日期：2026-12-28。仅适用于**源码编译的 U-Boot**（`uboot/build-uboot.sh` 已默认应用本补丁，`v0.1.4` Release 起随发布资产提供）；成品 `cx3566z_boot_0x40_to_32mb.bin` 无法修改，仍只有「音量+ → Loader」逻辑。**实机验证**：v0.1.6 及更早自建 U-Boot 的按键窗口未按实机 ADC 值标定，音量+/音量- 均无法进入下载模式（2026-12-28 两份串口日志）；本页阈值已按实机测量修正（v0.1.7 起），待刷入新 U-Boot 后复测。
+> 更新日期：2026-12-29。仅适用于**源码编译的 U-Boot**（`uboot/build-uboot.sh` 已默认应用本补丁，`v0.1.4` Release 起随发布资产提供）；成品 `cx3566z_boot_0x40_to_32mb.bin` 无法修改，仍只有「音量+ → Loader」逻辑。**实机验证**：v0.1.6 及更早自建 U-Boot 的按键窗口未按实机 ADC 值标定，音量+/音量- 均无法进入下载模式（2026-12-28 两份串口日志）；本页阈值已按实机测量修正（v0.1.7 起）；2026-12-29 实机复测确认：音量+ 进 Loader、音量- 进 Maskrom 均正常。
 
 ## 目标
 
@@ -142,4 +142,4 @@ volumedown-key {
 - FIT 内 U-Boot DTB 解析：`/adc-keys/volumeup-key` 为 `linux,code=115`、`press-threshold-microvolt=9`（未改）；新增 `/adc-keys/volumedown-key` 为 `linux,code=114`、`press-threshold-microvolt=297500`、`u-boot,dm-spl`、`label="volume down"`。
 - 字符串检查：`volumedown-key` 1 次、`download key (VOL-) pressed` 1 次；`boot_targets=usb0 mmc1 mmc0`、`e11_vcc5v0_host` 保留；`e11netlog` 0 次（netlog 默认关闭）；`uboot-manifest.txt` 含 `keymode=VOL+ -> Loader (Rockusb); VOL- -> Maskrom (rbrom)`。
 
-（以上为旧阈值产物；v0.1.7 的阈值修正待 CI 构建与实机复测。）
+（以上为旧阈值产物；v0.1.7 的阈值修正已由 CI run `52307910633` 构建，用户于 2026-12-29 实机复测通过。）
