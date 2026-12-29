@@ -95,6 +95,7 @@ grep -q 'while (\*data != IMAGE_PARAM_INVAL && \*data != 0)' cmd/source.c \
 log "应用 U 盘优先启动（仅 usb0 mmc1 mmc0，无网络/其他回退）与 E11 USB 供电补丁（usbboot.patch）"
 patch -p1 --forward < "$ROOT/uboot/usbboot/usbboot.patch" \
     || die "usbboot 补丁应用失败（radxa/u-boot commit 可能已变化）"
+patch -p1 --forward --fuzz=0 < "$ROOT/uboot/usbboot/e11-phy.patch" || die "E11 USB3 PHY patch failed"
 targets_block="$(sed -n '/^#define BOOT_TARGET_DEVICES/,/^$/p' include/configs/rockchip-common.h)"
 case "$targets_block" in
     *BOOT_TARGET_USB*BOOT_TARGET_MMC*) ;;
@@ -159,6 +160,13 @@ log "默认启动顺序：usb0 -> mmc1 -> mmc0（U 盘无启动文件时回落�
 # keymode：音量- 进 Maskrom（rbrom）+ U-Boot DTB 中的 volume down 按键节点
 grep -aqF 'download key (VOL-) pressed' u-boot \
     || die "u-boot 未包含音量-进 Maskrom 逻辑（keymode.patch 未生效？）"
+host=/usbhost/dwc3@fd000000
+[ "$(fdtget -t s u-boot.dtb "$host" phy-names)" = 'usb2-phy usb3-phy' ] || die 'USB PHY names missing'
+read -r u2 u3 mode extra <<< "$(fdtget -t x u-boot.dtb "$host" phys)"
+[ -n "$u2" ] && [ -n "$u3" ] && [ "$mode" = 4 ] && [ -z "$extra" ] && \
+    [ "$u3" = "$(fdtget -t x u-boot.dtb /phy@fe830000 phandle)" ] || die 'USB3 PHY link mismatch'
+[ "$(fdtget -t s u-boot.dtb /phy@fe830000 status)" = okay ] || die 'ComboPHY1 disabled'
+grep -aqF 'E11-USB1: combphy1' u-boot && grep -aqF 'E11-USB1: USB-A' u-boot || die 'E11 USB diagnostics missing'
 [ -f u-boot.dtb ] && grep -aqF 'volumedown-key' u-boot.dtb \
     || die "u-boot.dtb 缺少 volumedown-key 节点（keymode.patch 未生效？）"
 log "按键模式校验通过：volumeup -> Loader；volumedown -> Maskrom"

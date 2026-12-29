@@ -1,0 +1,114 @@
+--- a/arch/arm/dts/rk3568-radxa-e25.dts
++++ b/arch/arm/dts/rk3568-radxa-e25.dts
+@@ -7,4 +7,18 @@
+ /dts-v1/;
+ #include "rk3568-radxa-cm3i.dtsi"
++
++/* E11 blue USB-A: keep both PHY providers and their syscons in live DT. */
++&pipegrf { u-boot,dm-pre-reloc; };
++&pipe_phy_grf1 { u-boot,dm-pre-reloc; };
++&combphy1_usq {
++	u-boot,dm-pre-reloc;
++	status = "okay";
++};
++
++&usbhost_dwc3 {
++	phys = <&u2phy0_host>, <&combphy1_usq PHY_TYPE_USB3>;
++	phy-names = "usb2-phy", "usb3-phy";
++	rockchip,e11-usb-host;
++};
+ 
+ / {
+--- a/drivers/phy/phy-rockchip-naneng-combphy.c
++++ b/drivers/phy/phy-rockchip-naneng-combphy.c
+@@ -163,6 +163,5 @@
+ 		break;
+ 	case PHY_TYPE_USB3:
+-		rockchip_combphy_usb3_init(priv);
+-		break;
++		return rockchip_combphy_usb3_init(priv);
+ 	case PHY_TYPE_SATA:
+ 		rockchip_combphy_sata_init(priv);
+@@ -193,9 +192,16 @@
+ 		goto err_clk;
+ 
+-	reset_deassert(&priv->phy_rst);
++	ret = reset_deassert(&priv->phy_rst);
++	if (priv->mode == PHY_TYPE_USB3 && ret)
++		goto err_clk;
+ 
+ 	if (cfg->pipe_phy_grf_reset.enable)
+ 		param_write(priv->phy_grf, &cfg->pipe_phy_grf_reset, false);
+ 
++	if (priv->mode == PHY_TYPE_USB3 &&
++	    dev_read_addr(phy->dev) == 0xfe830000) {
++		mdelay(20);
++		printf("E11-USB1: combphy1 USB3 reset released\n");
++	}
+ 	return 0;
+ 
+--- a/common/usb_hub.c
++++ b/common/usb_hub.c
+@@ -160,4 +160,14 @@
+ 
+ 
++static bool e11_root_hub(struct usb_device *dev)
++{
++#if CONFIG_IS_ENABLED(DM_USB)
++	return dev->dev && dev->dev->parent &&
++		dev_read_bool(dev->dev->parent, "rockchip,e11-usb-host");
++#else
++	return false;
++#endif
++}
++
+ static void usb_hub_power_on(struct usb_hub_device *hub)
+ {
+@@ -208,4 +218,9 @@
+ 	 */
+ 	hub->connect_timeout = hub->query_delay + 1000;
++	if (e11_root_hub(dev)) {
++		hub->query_delay = get_timer(0) + max(350U, pgood_delay);
++		hub->connect_timeout = hub->query_delay + 2500;
++		puts("E11-USB1: USB-A settle >=350ms, scan 2500ms\n");
++	}
+ 	debug("devnum=%d poweron: query_delay=%d connect_timeout=%d\n",
+ 	      dev->devnum, max(100, (int)pgood_delay),
+@@ -275,5 +290,7 @@
+ 	ALLOC_CACHE_ALIGN_BUFFER(struct usb_port_status, portsts, 1);
+ 	unsigned short portstatus, portchange;
+-	int delay = HUB_SHORT_RESET_TIME; /* start with short reset delay */
++	bool e11 = e11_root_hub(dev);
++	int delay = e11 ? 100 : HUB_SHORT_RESET_TIME;
++	int poll;
+ 
+ #if CONFIG_IS_ENABLED(DM_USB)
+@@ -289,4 +306,14 @@
+ 
+ 		mdelay(delay);
++		/* Let a pending reset complete before sending a second reset. */
++		if (e11) {
++			for (poll = 0; poll < 15; poll++) {
++				if (usb_get_port_status(dev, port + 1, portsts) < 0)
++					return -1;
++				if (!(le16_to_cpu(portsts->wPortStatus) & USB_PORT_STAT_RESET))
++					break;
++				mdelay(20);
++			}
++		}
+ 
+ 		if (usb_get_port_status(dev, port + 1, portsts) < 0) {
+@@ -324,4 +351,13 @@
+ 		 */
+ 
++		if (e11) {
++			printf("E11-USB1: port %d try %d status %04x change %04x\n",
++			       port + 1, tries + 1, portstatus, portchange);
++			if ((portstatus & USB_PORT_STAT_RESET) ||
++			    !(portstatus & USB_PORT_STAT_CONNECTION)) {
++				delay = HUB_LONG_RESET_TIME;
++				continue;
++			}
++		}
+ 		if (portstatus & USB_PORT_STAT_ENABLE)
+ 			break;
