@@ -216,14 +216,17 @@ zstd -T0 -3 -q -f -o "$OUT/e11-ubuntu-from32mb.img.zst" "$COMBINED"
 rm -f "$WORK/boot.ext4" "$WORK/rootfs.ext4" "$WORK/from32mb.img" "$DISK"
 
 # ---- USB 整盘镜像：GPT + p1 boot(380 MiB) + p2 rootfs(10,304 MiB) ----
-# 默认 root= 指向 USB 自己的 p2（PARTUUID=0e110012-…），fstab 根分区卷标改为 e11rootusb；
-# 与 eMMC 的同名卷标/UUID 不冲突。e11-data-init 仍按 eMMC p3 PARTUUID 查找 /data（不存在则跳过）。
+# USB p2 文件系统 UUID 用于 root=，fstab 根分区卷标改为 e11rootusb；
+# USB 只有两个分区；/data 留在 USB 根文件系统，禁止继承 eMMC 初始化逻辑。
 log "生成 USB 整盘镜像（GPT + boot + rootfs，${USB_TOTAL_SECTORS} 扇区 = $((USB_TOTAL_SECTORS * 512)) B）"
 USB_BOOTDIR="$WORK/usb-boot-root"
 rm -rf "$USB_BOOTDIR"
 cp -a "$BOOTDIR" "$USB_BOOTDIR"
 rm -f "$USB_BOOTDIR/boot.cmd" "$USB_BOOTDIR/boot.scr"
-sed "s/@ROOT_PARTUUID@/$USB_PARTUUID_ROOT/g" "$ROOT/boot/boot.cmd.in" > "$WORK/usb-boot.cmd"
+# Ubuntu wait-for-root resolves the filesystem UUID promptly on USB.
+sed -e "s/PARTUUID=@ROOT_PARTUUID@/UUID=$USB_FS_UUID_ROOT/g" \
+    -e "s/@ROOT_PARTUUID@/$USB_PARTUUID_ROOT/g" "$ROOT/boot/boot.cmd.in" > "$WORK/usb-boot.cmd"
+grep -Fxq "setenv e11_root \"UUID=$USB_FS_UUID_ROOT\"" "$WORK/usb-boot.cmd" || die 'USB root UUID mismatch'
 mkimage -C none -A arm -T script -d "$WORK/usb-boot.cmd" "$USB_BOOTDIR/boot.scr" >/dev/null
 cp "$WORK/usb-boot.cmd" "$USB_BOOTDIR/boot.cmd"
 cp "$WORK/usb-boot.cmd" "$OUT/usb-boot.cmd"
@@ -236,11 +239,30 @@ truncate -s "${BOOT_MIB}M" "$USB_BOOT_IMG"
 sudo mke2fs -q -t ext4 -F -L e11boot -U "$USB_FS_UUID_BOOT" \
     -O ^metadata_csum,^orphan_file -d "$USB_BOOTDIR" "$USB_BOOT_IMG"
 sudo chown "$(id -u):$(id -g)" "$USB_BOOT_IMG"
+# mke2fs -d skips zero blocks. Vendor U-Boot is very slow reading sparse Image.
+(
+    mnt=$(mktemp -d "$WORK/usb-boot.XXXXXX")
+    trap 'if mountpoint -q "$mnt"; then sudo umount "$mnt" || exit 1; fi; rmdir "$mnt"' EXIT
+    sudo mount -o loop,nodev,nosuid "$USB_BOOT_IMG" "$mnt"
+    sudo dd if="$USB_BOOTDIR/Image" of="$mnt/Image.dense" bs=1M conv=fsync status=none
+    sudo cmp "$USB_BOOTDIR/Image" "$mnt/Image.dense"
+    test "$(( $(stat -c %b "$mnt/Image.dense") * 512 ))" -ge "$(stat -c %s "$USB_BOOTDIR/Image")" || die 'Sparse USB kernel'
+    sudo mv -T "$mnt/Image.dense" "$mnt/Image"
+    sudo umount "$mnt"
+)
 
 log "生成 usb-rootfs.ext4（${USB_ROOT_MIB} MiB，卷标 ${USB_ROOT_LABEL}）"
 sudo cp "$ROOTFS/etc/fstab" "$WORK/fstab.emmc.bak"
 sudo sed -i "s|^LABEL=e11root |LABEL=${USB_ROOT_LABEL} |" "$ROOTFS/etc/fstab"
 grep -q "^LABEL=${USB_ROOT_LABEL} / " "$ROOTFS/etc/fstab" || die "USB rootfs fstab 根分区卷标改写失败"
+# eMMC images are complete; this staging tree is discarded after USB packing.
+sudo sed -i -E '/^[^#[:space:]]+[[:space:]]+\/data[[:space:]]/d; /^# .*e11-data-init/d' "$ROOTFS/etc/fstab"
+sudo mkdir -p "$ROOTFS/data"
+usb_unit="$ROOTFS/etc/systemd/system/e11-data-init.service"
+sudo rm -f "$ROOTFS/etc/systemd/system/multi-user.target.wants/e11-data-init.service" "$usb_unit" "$ROOTFS/usr/local/sbin/e11-data-init.sh"
+sudo ln -s /dev/null "$usb_unit"
+[[ "$(readlink "$usb_unit")" == /dev/null && ! -e "$ROOTFS/usr/local/sbin/e11-data-init.sh" ]] || die "USB data-init isolation failed"
+if grep -Eq '[[:space:]]/data[[:space:]]' "$ROOTFS/etc/fstab"; then die "USB fstab still references /data"; fi
 USB_ROOTFS_IMG="$WORK/usb-rootfs.ext4"
 rm -f "$USB_ROOTFS_IMG"
 truncate -s "${USB_ROOT_MIB}M" "$USB_ROOTFS_IMG"
@@ -302,7 +324,7 @@ sudo rm -rf "$ROOTFS" "$USB_BOOTDIR"
     echo "usb_fs_uuid_boot=$USB_FS_UUID_BOOT"
     echo "usb_fs_uuid_root=$USB_FS_UUID_ROOT"
     echo "usb_root_label=$USB_ROOT_LABEL"
-    echo "usb_boot_script=usb-boot.scr (root=PARTUUID=$USB_PARTUUID_ROOT)"
+    echo "usb_boot_script=usb-boot.scr (root=UUID=$USB_FS_UUID_ROOT)"
     echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "git_commit=${GITHUB_SHA:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 } > "$OUT/usb-image-manifest.txt"
