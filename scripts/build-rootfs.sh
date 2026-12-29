@@ -87,6 +87,33 @@ sudo cp "$ROOTFS/tmp/rootfs-packages.txt" "$WORK/rootfs-packages.txt"
 cleanup
 trap - EXIT
 
+# ---- NPU 用户态：librknnrt 2.5.0 + rknn_api.h + rknn_bench ----
+# 运行库/头文件来自 drivers/npu/rknn/（入库，SHA256 固定）；rknn_bench 交叉编译后安装。
+log "安装 RKNN 运行时（librknnrt 2.5.0）与 rknn_bench"
+RKNN_DIR="$ROOT/drivers/npu/rknn"
+RKNN_SO="$RKNN_DIR/librknnrt-2.5.0-aarch64.so"
+RKNN_SHA256="4b6cc575bedf8952b13db4b1190fa3b3d2ac213f00be774ff6ccd19d651970c0"
+[ -s "$RKNN_SO" ] || die "缺少 $RKNN_SO"
+echo "$RKNN_SHA256  $RKNN_SO" | sha256sum -c - || die "librknnrt 2.5.0 SHA256 校验失败"
+[ -s "$RKNN_DIR/rknn_bench.c" ] && [ -s "$RKNN_DIR/include/rknn_api.h" ] || die "缺少 drivers/npu/rknn 源码/头文件"
+RKNN_CROSS="${CROSS_COMPILE:-aarch64-linux-gnu-}"
+command -v "${RKNN_CROSS}gcc" >/dev/null || die "缺少交叉编译器 ${RKNN_CROSS}gcc（Debian/Ubuntu: gcc-aarch64-linux-gnu libc6-dev-arm64-cross）"
+sudo install -D -m 0644 "$RKNN_SO" "$ROOTFS/usr/lib/librknnrt.so"
+sudo install -D -m 0644 "$RKNN_DIR/include/rknn_api.h" "$ROOTFS/usr/include/rknn_api.h"
+# librknnrt.so 依赖 libstdc++.so.6，但仅装 gcc-aarch64-linux-gnu 的构建机可能没有 aarch64 libstdc++；
+# --allow-shlib-undefined 放行共享库内部未解析符号（运行时由设备 /usr/lib/libstdc++.so.6 提供）
+"${RKNN_CROSS}gcc" -O2 -Wall -Wextra -I"$RKNN_DIR/include" "$RKNN_DIR/rknn_bench.c" \
+    -L"$RKNN_DIR" -l:librknnrt-2.5.0-aarch64.so -Wl,--allow-shlib-undefined \
+    -o "$WORK/rknn_bench"
+sudo install -D -m 0755 "$WORK/rknn_bench" "$ROOTFS/usr/local/bin/rknn_bench"
+# overlay 中的开机自动加载配置（rknpu.ko 由 build-image.sh 注入到 extra/）
+[ -f "$ROOTFS/etc/modules-load.d/rknpu.conf" ] || die "缺少 overlay /etc/modules-load.d/rknpu.conf"
+grep -qx 'rknpu' "$ROOTFS/etc/modules-load.d/rknpu.conf" || die "rknpu.conf 内容异常"
+for f in usr/lib/librknnrt.so usr/include/rknn_api.h usr/local/bin/rknn_bench etc/modules-load.d/rknpu.conf; do
+    sudo test -s "$ROOTFS/$f" || die "NPU 用户态文件缺失: /$f"
+done
+log "RKNN 安装完成: /usr/lib/librknnrt.so ($RKNN_SHA256), /usr/local/bin/rknn_bench, /usr/include/rknn_api.h"
+
 # ---- 清理构建期文件 ----
 sudo rm -f "$ROOTFS/usr/bin/qemu-aarch64-static" "$ROOTFS/tmp/setup-rootfs.sh"
 sudo rm -f "$ROOTFS/etc/resolv.conf"
@@ -104,6 +131,10 @@ sudo tar --numeric-owner --xattrs --acls -C "$ROOTFS" -cf - . \
     echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "rootfs_archive=ubuntu-rootfs.tar.zst"
     echo "rootfs_sha256=$(sha256sum "$OUT/ubuntu-rootfs.tar.zst" | awk '{print $1}')"
+    echo "rknn_runtime=librknnrt-2.5.0-aarch64.so -> /usr/lib/librknnrt.so"
+    echo "rknn_runtime_sha256=$RKNN_SHA256"
+    echo "rknn_bench=/usr/local/bin/rknn_bench"
+    echo "rknpu_autoload=/etc/modules-load.d/rknpu.conf"
     echo "package_count=$(wc -l < "$WORK/rootfs-packages.txt")"
     echo "--- installed packages ---"
     cat "$WORK/rootfs-packages.txt"

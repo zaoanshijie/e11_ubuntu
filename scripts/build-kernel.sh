@@ -60,9 +60,11 @@ fi
 
 cd "$SRC"
 KVER="$(make -s ARCH=arm64 kernelversion)"
+KREL="$(make -s ARCH=arm64 kernelrelease)"
 log "内核源码树: $SRC"
-log "内核版本: $KVER（$(head -4 Makefile | tr '\n' ' ')）"
+log "内核版本: $KVER / kernelrelease: $KREL（$(head -4 Makefile | tr '\n' ' ')）"
 [ "$KVER" = "6.18.70" ] || log "注意: 内核版本不是已验证的 6.18.70，模块与文档需同步更新"
+[ "$KREL" = "$KVER" ] || log "警告: kernelrelease($KREL) 与 kernelversion($KVER) 不同，树外模块 vermagic 以 kernelrelease 为准"
 
 # ---- 1. 放入 E11 DTS 并注册到 rockchip Makefile ----
 cp "$ROOT/dts/rk3566-e11.dts" arch/arm64/boot/dts/rockchip/rk3566-e11.dts
@@ -104,6 +106,32 @@ fi
 log "编译 Image 与 modules（-j$(nproc)）"
 make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" Image modules
 
+# ---- 4.5 编译树外 NPU 模块 rknpu（drivers/npu/rknpu，rknpu 0.9.8）----
+# 必须在 make Image modules 之后（此时 Module.symvers 已生成，符号可正确解析）。
+# MO= 把全部构建产物放到 .work/ 下，不污染仓库源码目录。
+NPU_SRC="$ROOT/drivers/npu/rknpu"
+NPU_BUILD="$WORK/rknpu-build"
+[ -f "$NPU_SRC/Kbuild" ] || die "缺少树外模块 $NPU_SRC/Kbuild"
+log "编译树外模块 rknpu（rknpu 0.9.8，M=$NPU_SRC）"
+rm -rf "$NPU_BUILD"
+make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" \
+    M="$NPU_SRC" MO="$NPU_BUILD" modules
+[ -s "$NPU_BUILD/rknpu.ko" ] || die "rknpu.ko 未生成（$NPU_BUILD/rknpu.ko）"
+# 校验版本/许可/vermagic，防止加载到不匹配的内核
+if command -v modinfo >/dev/null 2>&1; then
+    NPU_MOD_VERSION="$(modinfo -F version "$NPU_BUILD/rknpu.ko")"
+    NPU_MOD_LICENSE="$(modinfo -F license "$NPU_BUILD/rknpu.ko")"
+    NPU_MOD_VERMAGIC="$(modinfo -F vermagic "$NPU_BUILD/rknpu.ko")"
+else
+    NPU_MOD_VERSION="$(strings "$NPU_BUILD/rknpu.ko" | sed -n 's/^version=//p' | head -1)"
+    NPU_MOD_LICENSE="$(strings "$NPU_BUILD/rknpu.ko" | sed -n 's/^license=//p' | head -1)"
+    NPU_MOD_VERMAGIC="$(strings "$NPU_BUILD/rknpu.ko" | sed -n 's/^vermagic=//p' | head -1)"
+fi
+[ "$NPU_MOD_VERSION" = "0.9.8" ] || die "rknpu.ko 版本异常: '$NPU_MOD_VERSION'（期望 0.9.8）"
+[ "$NPU_MOD_LICENSE" = "GPL v2" ] || die "rknpu.ko 许可异常: '$NPU_MOD_LICENSE'"
+[ "${NPU_MOD_VERMAGIC%% *}" = "$KREL" ] || die "rknpu.ko vermagic 不匹配: '$NPU_MOD_VERMAGIC'（期望内核 $KREL）"
+log "rknpu.ko 校验通过: version=$NPU_MOD_VERSION license=$NPU_MOD_LICENSE vermagic=$NPU_MOD_VERMAGIC"
+
 STAGE="$OUT/e11-kernel/$KVER"
 rm -rf "$OUT/e11-kernel"
 mkdir -p "$STAGE/modules"
@@ -124,6 +152,13 @@ rm -f "$STAGE/modules/lib/modules/$KVER/build" \
       "$STAGE/modules/lib/modules/$KVER"/modules.*.bin 2>/dev/null || true
 (cd "$STAGE" && find . -type l -name '*.ko' -delete)
 
+# 树外 NPU 模块放入 staging 的 extra/ 目录（image job 的 depmod 会写入 modules.dep，
+# rootfs 通过 /etc/modules-load.d/rknpu.conf 开机加载），并单独输出 out/rknpu.ko 便于系统内更新
+mkdir -p "$STAGE/modules/lib/modules/$KVER/extra"
+cp "$NPU_BUILD/rknpu.ko" "$STAGE/modules/lib/modules/$KVER/extra/rknpu.ko"
+cp "$NPU_BUILD/rknpu.ko" "$OUT/rknpu.ko"
+[ -s "$STAGE/modules/lib/modules/$KVER/extra/rknpu.ko" ] || die "rknpu.ko 注入 staging 失败"
+
 log "打包 out/e11-kernel-$KVER.tar.zst"
 tar --sort=name --owner=0 --group=0 --numeric-owner \
     --use-compress-program="zstd -T0 -3" \
@@ -131,8 +166,8 @@ tar --sort=name --owner=0 --group=0 --numeric-owner \
 echo "$KVER" > "$OUT/kernel-version.txt"
 (
     cd "$OUT"
-    sha256sum "e11-kernel-$KVER.tar.zst" "rk3566-e11.dtb" "rk3566-e11.roundtrip.dts" \
+    sha256sum "e11-kernel-$KVER.tar.zst" "rk3566-e11.dtb" "rk3566-e11.roundtrip.dts" "rknpu.ko" \
         > "e11-kernel-$KVER.sha256"
 )
-log "完成: Image=$(stat -c%s "$STAGE/Image") bytes, modules=$(find "$STAGE/modules" -name '*.ko' | wc -l) 个"
-log "产物: $OUT/e11-kernel-$KVER.tar.zst"
+log "完成: Image=$(stat -c%s "$STAGE/Image") bytes, modules=$(find "$STAGE/modules" -name '*.ko' | wc -l) 个（含 rknpu.ko）"
+log "产物: $OUT/e11-kernel-$KVER.tar.zst, $OUT/rknpu.ko"

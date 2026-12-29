@@ -18,7 +18,7 @@
 
 > **原厂镜像对照修正（2026-12-22）**：依据原厂 `boot_a` DTB 修正了 DTS/U-Boot 中从 CX3566-Z 误带入的 USB/面板供电、GMAC 延时、PMIC 地址、UART 与 GPIO3 hog 等配置，详见 [`docs/09-原厂镜像对照与修正.md`](docs/09-原厂镜像对照与修正.md)。
 
-> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复。**v0.1.2 新增 LXQt 桌面/诊断工具与 U 盘整盘镜像/Windows 烧录工具；v0.1.3 修复 U-Boot `boot.scr` 解析、PXE 回退循环与串口 console 覆盖；v0.1.6 在 v0.1.5（GPU panfrost、千兆网口 DHCP、GPT 备份修复、U-Boot 告警修正、常见文件系统 exFAT/NTFS/FAT/Btrfs/XFS/F2FS/ISO9660/UDF 均已实机验证）基础上启用 chrony 网络校时，修复无 RTC 导致重启后时间回退到构建日期（见 [`docs/release-notes/v0.1.6.md`](docs/release-notes/v0.1.6.md)）；下一版 v0.1.7 按实机 ADC 值修正按键进 Loader/Maskrom 阈值（见 [`docs/release-notes/v0.1.7.md`](docs/release-notes/v0.1.7.md)）；v0.1.5 说明见 [`docs/release-notes/v0.1.5.md`](docs/release-notes/v0.1.5.md)；实时结果以 Release 与 `docs/02-工程状态.md` 为准**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
+> **验证边界**：主线 6.18 内核、DTB、Ubuntu rootfs 与刷机镜像在 GitHub Actions 上构建。**实机首启日志（v0.1.0）确认 U-Boot 能读取 boot 分区并加载 `Image`/`dtb`，但 `booti` 拒绝裸 `initrd.img`（`Wrong Ramdisk Image Format`）**；已改为 `uInitrd` 并在 [v0.1.1](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/v0.1.1) 修复。**v0.1.2 新增 LXQt 桌面/诊断工具与 U 盘整盘镜像/Windows 烧录工具；v0.1.3 修复 U-Boot `boot.scr` 解析、PXE 回退循环与串口 console 覆盖；v0.1.6 在 v0.1.5（GPU panfrost、千兆网口 DHCP、GPT 备份修复、U-Boot 告警修正、常见文件系统 exFAT/NTFS/FAT/Btrfs/XFS/F2FS/ISO9660/UDF 均已实机验证）基础上启用 chrony 网络校时，修复无 RTC 导致重启后时间回退到构建日期（见 [`docs/release-notes/v0.1.6.md`](docs/release-notes/v0.1.6.md)）；下一版 v0.1.8 接入 RK3566 NPU：rknpu 0.9.8 树外模块 + librknnrt 2.5.0 + rknn_bench（见 [`docs/13-NPU移植实施.md`](docs/13-NPU移植实施.md)），待构建与实机验证；v0.1.7 按实机 ADC 值修正按键进 Loader/Maskrom 阈值（见 [`docs/release-notes/v0.1.7.md`](docs/release-notes/v0.1.7.md)）；v0.1.5 说明见 [`docs/release-notes/v0.1.5.md`](docs/release-notes/v0.1.5.md)；实时结果以 Release 与 `docs/02-工程状态.md` 为准**。刷机前必须先做全盘备份（见 [`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md) §3 与 [`docs/07-验证与回退.md`](docs/07-验证与回退.md)）。
 
 ---
 
@@ -100,8 +100,8 @@ scripts/
 rootfs/setup-rootfs.sh        chroot 内安装与系统配置（LXQt/SDDM 自动登录、SSH socket、账号/组、网络、串口控制台、e11-data-init 使能、诊断工具集）
 rootfs/overlay/               覆盖进 rootfs 的文件（fstab、e11-data-init 脚本与服务、LXQt 显示旋转自启动）
 tools/windows/                Windows U 盘烧录工具：图形界面脚本 e11-usb-flasher.ps1、flash-usb.cmd、README（Release 打包时附带 zstd.exe）
-drivers/                      旧仓库实测驱动源码：panel / audio / camera / wifi 说明
-docs/                         工程说明、状态、实施细则、移植指南、硬件基线、构建产物、验证回退、分区与刷机流程
+drivers/                      驱动源码：npu/（rknpu 0.9.8 树外模块 + librknnrt 2.5.0/rknn_bench，已接入构建）/ panel / audio / camera / wifi
+docs/                         工程说明、状态、实施细则、移植指南、硬件基线、构建产物、验证回退、分区与刷机流程、NPU 移植实施（13）
 THIRD-PARTY-NOTICES.md        上游来源与许可证说明
 ```
 
@@ -114,8 +114,8 @@ THIRD-PARTY-NOTICES.md        上游来源与许可证说明
 | artifact | 内容 |
 |---|---|
 | `e11-dtb` | `rk3566-e11.dtb`、反编译校验文件、最终 `.config` |
-| `e11-kernel` | `e11-kernel-6.18.70.tar.zst`（Image、DTB、System.map、config、modules） |
-| `e11-rootfs` | `ubuntu-rootfs.tar.zst`、`rootfs-manifest.txt` |
+| `e11-kernel` | `e11-kernel-6.18.70.tar.zst`（Image、DTB、System.map、config、modules，含 `extra/rknpu.ko`）、`rknpu.ko` |
+| `e11-rootfs` | `ubuntu-rootfs.tar.zst`（含 `librknnrt.so`/`rknn_bench`）、`rootfs-manifest.txt` |
 | `e11-image` | GPT、boot 镜像、合并镜像、启动脚本、manifest、校验和（**刷机用**） |
 | `e11-uboot` | 源码构建的引导区（实验性，**未实机验证**）：`idbloader.img`、`u-boot.itb`、`e11-uboot-0x40_to_32mb.bin`、manifest |
 
@@ -170,7 +170,8 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 | LXQt 桌面 + 排查工具集（SSH/串口/网络/存储/音视频/输入/mmc-utils/nano 等） | ✅ CI 构建通过；❌ 未实机验证 | SDDM 自动登录 `e11`（session `lxqt`）、`ssh.socket` 启用、DSI 自动旋转自启动；包清单见 `rootfs/setup-rootfs.sh` 与 Release `rootfs-manifest.txt` |
 | U 盘整盘镜像 `e11-ubuntu-usb.img.zst` + Windows 烧录工具 | ✅ CI 构建/静态校验通过；❌ 未实机启动 | 解压 11,205,083,136 B；独立 GPT/PARTUUID，`root=PARTUUID=0e110012-…`，根卷标 `e11rootusb`；工具见 `tools/windows/README.md` |
 | Release v0.1.2（预发布） | ✅ 已发布，25 个资产；❌ 未实机复测 | [run 51017297593](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51017297593) 六 job 全绿；`e11-ubuntu-usb.img.zst` 502,136,279 B（`dc9b4800…e086db4`）、`e11-usb-flasher-v0.1.2.zip` 669,552 B（`87e5d775…cf30643`）、rootfs 856 包（`71d1e3bf…96594b0a`） |
-| Release v0.1.7（预发布，最新） | ✅ 已发布 30 个资产；U-Boot 已写入设备（sha `62b311b4…`）且无按键正常启动，音量键进 Loader/Maskrom 待复测 | 见 [`docs/release-notes/v0.1.7.md`](docs/release-notes/v0.1.7.md) |
+| Release v0.1.7（预发布，最新已发布） | ✅ 已发布 30 个资产；U-Boot 已写入设备（sha `62b311b4…`）且无按键正常启动，音量键进 Loader/Maskrom 待复测 | 见 [`docs/release-notes/v0.1.7.md`](docs/release-notes/v0.1.7.md) |
+| NPU（RKNPU 0.9.8 + RKNN 2.5.0，v0.1.8 起） | 🟡 已入仓库并接入内核/rootfs/CI 构建；构建机编译通过；❌ 未实机验证（SCMI/IOMMU/devfreq/推理） | `drivers/npu/`；说明与验收见 [`docs/13-NPU移植实施.md`](docs/13-NPU移植实施.md)（v0.1.8 待构建/发布，见 [`docs/release-notes/v0.1.8.md`](docs/release-notes/v0.1.8.md)） |
 | Release v0.1.6（预发布） | ✅ 已发布 30 个资产；chrony 包与配置核对通过，实机 NTP 校时待验证 | 见 [`docs/release-notes/v0.1.6.md`](docs/release-notes/v0.1.6.md) |
 | Release v0.1.5（预发布） | ✅ 已发布 30 个资产；GPU/网口/GPT/U-Boot 告警/常见文件系统均已实机验证通过 | 见 [`docs/release-notes/v0.1.5.md`](docs/release-notes/v0.1.5.md) |
 | Release v0.1.4（预发布） | ✅ 已发布，30 个资产；已有实机日志确认启动到登录 | [run 51261124463](https://github.com/zaoanshijie/e11_ubuntu/actions/runs/51261124463) 六 job 全绿；keymode 自建 U-Boot `e11-uboot-0x40_to_32mb.bin` 33,521,664 B（`4aabccc3…b169`）、`e11-boot.ext4.zst` 49,316,748 B（`77e0456a…`）、`e11-ubuntu-from32mb.img.zst` 502,182,576 B（`6c214a39…`）、`rk3566-e11.dtb` 133,623 B（`ff9dc582…`）；详见 [`docs/release-notes/v0.1.4.md`](docs/release-notes/v0.1.4.md) |
@@ -180,6 +181,7 @@ bash scripts/build-image.sh           # 三区 GPT / boot / rootfs / 合并镜�
 | 内核启动（`booti` + uInitrd）与首启 `/data` 初始化 | 🟡 v0.1.1 已修复并构建；待实机复测 |
 | 网口 / 内屏 / 音频 / 按键 / WiFi / 摄像头 | ❌ 未实机验证 |
 | out-of-tree 驱动（`e11_panel`、`e11_backlight`、`acm8623`、88x2es、camera）重编 | ❌ 未开始（源码已纳入 `drivers/`；面板驱动需适配主线 DSI bridge 模型） |
+| RKNPU 树外模块 + RKNN 运行时（`drivers/npu/`） | ✅ 构建机编译/DTB 校验通过；❌ 未实机验证 | DTS（MMU v1/OPP 去 `opp-supported-hw`/900-1000MHz 禁用）、`DMABUF_HEAPS*`、`build-kernel.sh` 树外模块校验、rootfs 安装 `librknnrt.so`/`rknn_bench`，详见 [`docs/13-NPU移植实施.md`](docs/13-NPU移植实施.md) |
 
 详细状态、产物校验和、CI 迭代记录与未验证项见 [`docs/02-工程状态.md`](docs/02-工程状态.md)。
 

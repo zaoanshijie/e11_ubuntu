@@ -1,0 +1,4 @@
+# 树外模块在仓库内就地编译时可能留下的产物（本工程用 MO= 输出到 .work/，一般不会出现）
+modules.order
+Module.symvers
+.tmp_versions/

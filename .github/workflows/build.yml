@@ -84,6 +84,15 @@ jobs:
             kernel-build-${{ env.KERNEL_REF }}-
       - name: 编译 Image、DTB 与模块
         run: bash scripts/build-kernel.sh full
+      - name: 校验树外 NPU 模块
+        run: |
+          test -s out/rknpu.ko
+          modinfo out/rknpu.ko | grep -E '^(version|license|vermagic|depends):'
+          test "$(modinfo -F version out/rknpu.ko)" = "0.9.8"
+          test "$(modinfo -F license out/rknpu.ko)" = "GPL v2"
+          modinfo -F vermagic out/rknpu.ko | grep -q "^$(cat out/kernel-version.txt) "
+          tar --zstd -tf out/e11-kernel-*.tar.zst | grep -q 'extra/rknpu.ko'
+          cat out/e11-kernel-*.sha256
       - name: 记录产物摘要
         run: |
           cat out/kernel-version.txt
@@ -110,6 +119,7 @@ jobs:
             out/rk3566-e11.dtb
             out/e11-kernel.config
             out/rk3566-e11.roundtrip.dts
+            out/rknpu.ko
           if-no-files-found: error
 
   # Ubuntu Base 24.04 arm64 rootfs（用户态 + 基础服务）
@@ -124,13 +134,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             qemu-user-static binfmt-support zstd xz-utils ca-certificates curl \
-            e2fsprogs util-linux coreutils
+            e2fsprogs util-linux coreutils gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: 构建 rootfs
         run: bash scripts/build-rootfs.sh
       - name: 产物摘要
         run: |
           ls -lh out/ubuntu-rootfs.tar.zst
           head -12 out/rootfs-manifest.txt
+          grep -E '^(rknn_|rknpu_)' out/rootfs-manifest.txt
+          tar --zstd -tf out/ubuntu-rootfs.tar.zst | grep -E '(usr/lib/librknnrt.so|usr/local/bin/rknn_bench|usr/include/rknn_api.h|etc/modules-load.d/rknpu.conf)$'
       - uses: actions/upload-artifact@v4
         with:
           name: e11-rootfs
@@ -281,6 +293,7 @@ jobs:
           cp release-download/e11-kernel/rk3566-e11.dtb release-assets/
           cp release-download/e11-kernel/e11-kernel.config release-assets/
           cp release-download/e11-kernel/rk3566-e11.roundtrip.dts release-assets/
+          cp release-download/e11-kernel/rknpu.ko release-assets/
           cp release-download/e11-rootfs/ubuntu-rootfs.tar.zst release-assets/
           cp release-download/e11-rootfs/rootfs-manifest.txt release-assets/
           # 源码编译的 U-Boot（vendor 2017.09：netlog 组播日志 + E11 gmac1 + usbboot）
