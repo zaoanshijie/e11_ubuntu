@@ -12,6 +12,7 @@
 
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)（DTS 校验 → 内核/模块 → rootfs → 镜像组装）
 - 文档入口：[`docs/00-索引.md`](docs/00-索引.md)；当前状态：[`docs/02-工程状态.md`](docs/02-工程状态.md)
+- 下任 LLM 交接入口（总任务/架构/进度/待办/操作要点）：[`docs/14-交接总览.md`](docs/14-交接总览.md)
 - **完整刷机流程**：[`docs/08-分区与刷机流程.md`](docs/08-分区与刷机流程.md)
 - 实施细则：[`docs/03-实施细则.md`](docs/03-实施细则.md)；移植指南：[`docs/04-工程移植指南.md`](docs/04-工程移植指南.md)
 - U-Boot 源码重建（实验性）：[`uboot/README.md`](uboot/README.md)
