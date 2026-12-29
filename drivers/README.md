@@ -9,6 +9,7 @@
 | `audio/` | `acm8623.c` | ACM8623 I2S Class-D 功放 ASoC codec 驱动（自写） | 待重编上机 |
 | `camera/` | `e11gc.c`、`rkcif-*.c/h`、`dw-mipi-csi2rx.c`、`camclock.c`、`vipower.c`、`grab.h`、`*.dtsi` | GC2083 摄像头 sensor / RKCIF / MIPI CSI-2 RX / 时钟与电源 | 仅参考：主线已内置 rkcif 与 dw-mipi-csi2rx，需按主线 V4L2 模型重构（§5.4） |
 | `wifi/` | 仅 `README.md` | RTL8822ES 官方 88x2es 驱动获取与 6.18 补丁清单 | 源码不随仓库分发；按文档外部获取（§5.1） |
+| `npu/` | `rknpu/`（rknpu 0.9.8 树外模块）、`rknn/`（`librknnrt 2.5.0`、`rknn_api.h`、`rknn_bench.c`） | RK3566 NPU 驱动与用户态推理运行时 | ✅ **已接入正式构建**：`build-kernel.sh` 编译 `rknpu.ko` 并装入 `extra/`，`build-rootfs.sh` 安装运行库与 `rknn_bench`；构建机编译通过、**待实机验证**（见 `docs/13-NPU移植实施.md`） |
 
 编译前提：已有本工程编出的内核源码树（`out/e11-kernel-*.tar.zst` 不含完整源码，需要保留 `KERNEL_SRC` 或重新解压上游源码），并安装 `gcc-aarch64-linux-gnu`。
 
@@ -18,4 +19,4 @@ make -C "$KSRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=$PWD/panel modules
 make -C "$KSRC" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=$PWD/audio modules
 ```
 
-> 首版 CI 不编译这些模块；待实机基础系统稳定后，再把通过验证的模块接入 `scripts/build-image.sh` 的 rootfs 注入流程与 systemd 服务。
+> 除 `npu/` 已在 `build-kernel.sh` / `build-rootfs.sh` 中自动编译/安装外，面板/音频/摄像头/88x2es 尚未接入正式构建；待实机基础系统稳定后，再把通过验证的模块接入构建与 systemd 服务。`npu/rknpu/` 用 `MO=` 输出到 `.work/`，不会在仓库内留下 `.o/.ko`。
