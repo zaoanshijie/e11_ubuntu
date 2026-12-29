@@ -1,0 +1,68 @@
+--- a/dts/rk3566-e11.dts
++++ b/dts/rk3566-e11.dts
+@@ -843,7 +843,24 @@
+  * tables use single flat voltages, so drop the L columns and let
+  * the flat opp-microvolt values apply at every leakage class.
+  */
++&{/npu-opp-table/opp-200000000} {
++	/delete-property/ opp-supported-hw;
++};
++
++&{/npu-opp-table/opp-300000000} {
++	/delete-property/ opp-supported-hw;
++};
++
++&{/npu-opp-table/opp-400000000} {
++	/delete-property/ opp-supported-hw;
++};
++
++&{/npu-opp-table/opp-600000000} {
++	/delete-property/ opp-supported-hw;
++};
++
+ &{/npu-opp-table/opp-700000000} {
++	/delete-property/ opp-supported-hw;
+ 	/delete-property/ opp-microvolt-L0;
+ 	/delete-property/ opp-microvolt-L1;
+ 	/delete-property/ opp-microvolt-L2;
+@@ -851,6 +868,7 @@
+ };
+ 
+ &{/npu-opp-table/opp-800000000} {
++	/delete-property/ opp-supported-hw;
+ 	/delete-property/ opp-microvolt-L0;
+ 	/delete-property/ opp-microvolt-L1;
+ 	/delete-property/ opp-microvolt-L2;
+@@ -858,6 +876,9 @@
+ };
+ 
+ &{/npu-opp-table/opp-900000000} {
++	/* RK3566 NPU OPP table verified on mainline stops at 800 MHz. */
++	status = "disabled";
++	/delete-property/ opp-supported-hw;
+ 	/delete-property/ opp-microvolt-L0;
+ 	/delete-property/ opp-microvolt-L1;
+ 	/delete-property/ opp-microvolt-L2;
+@@ -865,6 +886,8 @@
+ };
+ 
+ &{/npu-opp-table/opp-1000000000} {
++	status = "disabled";
++	/delete-property/ opp-supported-hw;
+ 	/delete-property/ opp-microvolt-L0;
+ 	/delete-property/ opp-microvolt-L1;
+ 	/delete-property/ opp-microvolt-L2;
+@@ -890,6 +913,13 @@
+ };
+ 
+ &rknpu_mmu {
++	/*
++	 * RK3566 NPU MMU is an IOMMU v1 block (rockchip,iommu, 32-bit DTE),
++	 * not the v2 block used by VOP2/VEPU/VDPU.  Upstream rk3568-npu.dtsi
++	 * labels it "rockchip,rk3568-iommu" (v2).  Mainline 6.18.70's
++	 * rockchip-iommu keeps per-device ops, so both revisions can coexist.
++	 */
++	compatible = "rockchip,iommu";
+ 	status = "okay";
+ };
+ 

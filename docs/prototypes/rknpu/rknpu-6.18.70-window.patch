@@ -1,0 +1,36 @@
+--- a/src/rknpu_devfreq.c
++++ b/src/rknpu_devfreq.c
+@@ -229,6 +229,33 @@
+ 		goto err_remove_governor;
+ 	}
+ 
++	/*
++	 * 6.18 devfreq needs an explicit frequency window for simple_ondemand:
++	 * without it devfreq_recommended_opp() gets 0 Hz and returns -EINVAL on
++	 * every poll ("dvfs failed with (-22) error").  Take the range from the
++	 * OPP table (200000000-800000000 Hz on E11).
++	 */
++	{
++		unsigned long lo = 0, hi = ULONG_MAX;
++		struct dev_pm_opp *o;
++
++		o = dev_pm_opp_find_freq_ceil(dev, &lo);
++		if (!IS_ERR(o)) {
++			lo = dev_pm_opp_get_freq(o);
++			dev_pm_opp_put(o);
++		}
++		o = dev_pm_opp_find_freq_floor(dev, &hi);
++		if (!IS_ERR(o)) {
++			hi = dev_pm_opp_get_freq(o);
++			dev_pm_opp_put(o);
++		}
++		if (lo && hi != ULONG_MAX && hi >= lo) {
++			rknpu_dev->devfreq->scaling_min_freq = lo;
++			rknpu_dev->devfreq->scaling_max_freq = hi;
++			LOG_DEV_INFO(dev, "devfreq range: %lu-%lu Hz\n", lo, hi);
++		}
++	}
++
+ 	rknpu_dev->current_freq = clk_get_rate(rknpu_dev->clks[0].clk);
+ 	rknpu_dev->ondemand_freq = rknpu_dev->current_freq;
+ 	if (rknpu_dev->vdd)
