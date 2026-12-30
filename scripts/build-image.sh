@@ -89,6 +89,8 @@ ROOTFS="$WORK/rootfs"
 sudo rm -rf "$ROOTFS"
 sudo mkdir -p "$ROOTFS"
 sudo tar --zstd -xpf "$ROOTFS_TAR" -C "$ROOTFS" --numeric-owner
+sudo install -Dm755 "$ROOT/tools/e11-storage.py" "$ROOTFS/usr/local/sbin/e11-info"
+sudo ln -sfn e11-info "$ROOTFS/usr/local/sbin/e11-install"
 
 # rootfs overlay 中的 @PARTUUID_DATA@ / @FS_UUID_DATA@ 占位符在此替换（与 GPT p3 保持单一事实来源）
 log "注入数据分区首启配置（PARTUUID=$PARTUUID_DATA）"

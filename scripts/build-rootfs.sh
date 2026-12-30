@@ -46,6 +46,16 @@ EOF
 [ -f "$ROOTFS/usr/share/keyrings/ubuntu-archive-keyring.gpg" ] \
     || log "警告: ubuntu-archive-keyring.gpg 不存在，apt 可能无法校验签名"
 
+# Optional build-only mirror. Never change the installed release's APT source.
+if [[ -n ${E11_APT_MIRROR:-} ]]; then
+    [[ $E11_APT_MIRROR =~ ^https?://[a-zA-Z0-9./:_-]+$ ]] || die 'Invalid mirror URL'
+    if [[ $E11_APT_MIRROR == https:* && ! -s $ROOTFS/etc/ssl/certs/ca-certificates.crt ]]; then
+        sudo install -Dm644 /etc/ssl/certs/ca-certificates.crt "$ROOTFS/etc/ssl/certs/ca-certificates.crt"
+    fi
+    src="$ROOTFS/etc/apt/sources.list.d/ubuntu.sources"
+    sudo cp "$src" "$WORK/ubuntu.sources.orig"
+    sudo sed -i "s|^URIs: .*|URIs: ${E11_APT_MIRROR%/}/|" "$src"
+fi
 sudo cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
 
 # ---- 注入 overlay 与 chroot 配置脚本 ----
@@ -83,6 +93,10 @@ sudo mount -t sysfs sysfs "$ROOTFS/sys"
 
 sudo chroot "$ROOTFS" /usr/bin/qemu-aarch64-static /bin/bash /tmp/setup-rootfs.sh
 sudo cp "$ROOTFS/tmp/rootfs-packages.txt" "$WORK/rootfs-packages.txt"
+if [[ -n ${E11_APT_MIRROR:-} ]]; then
+    sudo cp "$WORK/ubuntu.sources.orig" "$src"
+    sudo rm -f "$ROOTFS/var/lib/apt/lists/"*_Packages* "$ROOTFS/var/lib/apt/lists/"*_InRelease
+fi
 
 cleanup
 trap - EXIT

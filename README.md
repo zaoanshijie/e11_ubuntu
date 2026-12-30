@@ -1,5 +1,7 @@
 # e11_ubuntu
 
+> **2026-12-30 集成预发布**：[总体流程、启动核验与逐驱动记录](docs/16-integration.md)。新机先读[屏幕测试清单](docs/port/panel.md)。不是已验收刷机包；勿用历史分区步骤覆盖原机。
+
 [![build](https://github.com/zaoanshijie/e11_ubuntu/actions/workflows/build.yml/badge.svg)](https://github.com/zaoanshijie/e11_ubuntu/actions/workflows/build.yml)
 
 **AIUniBOX E11（RK3566 / 2GB LPDDR4 / 32GB eMMC）主线 Linux 6.18 + Ubuntu 24.04 arm64 工程**

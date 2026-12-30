@@ -60,11 +60,8 @@ fi
 
 cd "$SRC"
 KVER="$(make -s ARCH=arm64 kernelversion)"
-KREL="$(make -s ARCH=arm64 kernelrelease)"
-log "内核源码树: $SRC"
-log "内核版本: $KVER / kernelrelease: $KREL（$(head -4 Makefile | tr '\n' ' ')）"
+log "内核源码树: $SRC，版本: $KVER"
 [ "$KVER" = "6.18.70" ] || log "注意: 内核版本不是已验证的 6.18.70，模块与文档需同步更新"
-[ "$KREL" = "$KVER" ] || log "警告: kernelrelease($KREL) 与 kernelversion($KVER) 不同，树外模块 vermagic 以 kernelrelease 为准"
 
 # ---- 1. 放入 E11 DTS 并注册到 rockchip Makefile ----
 cp "$ROOT/dts/rk3566-e11.dts" arch/arm64/boot/dts/rockchip/rk3566-e11.dts
@@ -83,6 +80,12 @@ make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" olddefconfig >/dev/null
 grep -q '^CONFIG_CMA_SIZE_MBYTES=256$' .config || die "CONFIG_CMA_SIZE_MBYTES=256 未生效"
 grep -q '^CONFIG_MAXIO_PHY=y$' .config || log "警告: CONFIG_MAXIO_PHY 未生效（检查 gmac PHY 配置）"
 cp .config "$OUT/e11-kernel.config"
+
+# kernelrelease requires generated configuration on a fresh 6.18 tree.
+make -s ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" syncconfig
+KREL="$(make -s ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
+log "kernelrelease: $KREL"
+[ "$KREL" = "$KVER" ] || die "kernelrelease mismatch: $KREL vs $KVER"
 
 # ---- 3. 编译 DTB ----
 log "编译 rk3566-e11.dtb"

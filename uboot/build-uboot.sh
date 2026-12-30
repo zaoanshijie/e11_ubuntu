@@ -30,19 +30,36 @@ for tool in "${CROSS_COMPILE}gcc" "${CROSS_COMPILE}nm" git curl tar python3 sed 
     command -v "$tool" >/dev/null 2>&1 || die "缺少构建工具: $tool"
 done
 
+case ${E11_DEBUG_BOOT:-usb} in
+    usb) targets='usb0 mmc1 mmc0' ;;
+    emmc)
+        [[ -z ${CI:-}${GITHUB_ACTIONS:-} ]] || die 'debug boot forbidden in CI'
+        targets='mmc0 usb0 mmc1'
+        OUT="$ROOT/.work/debug-fit"
+        ;;
+    *) die 'E11_DEBUG_BOOT must be usb or emmc' ;;
+esac
 mkdir -p "$OUT"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 
+if [[ -n ${E11_CACHE:-} && -s $E11_CACHE/$UBOOT_COMMIT.tar.gz ]]; then
+    cp "$E11_CACHE/$UBOOT_COMMIT.tar.gz" "$WORK/u-boot.tar.gz"
+else
 log "下载 radxa/u-boot @ ${UBOOT_COMMIT}"
 curl -fsSL --retry 5 --retry-delay 3 -o "$WORK/u-boot.tar.gz" \
     "https://github.com/radxa/u-boot/archive/${UBOOT_COMMIT}.tar.gz"
+fi
 tar -xzf "$WORK/u-boot.tar.gz" -C "$WORK"
 SRC_DIR="$WORK/u-boot-${UBOOT_COMMIT}"
 [ -d "$SRC_DIR" ] || SRC_DIR="$(find "$WORK" -maxdepth 1 -type d -name 'u-boot-*' | head -n 1)"
 [ -d "$SRC_DIR" ] || die "解压 U-Boot 源码失败"
 mv "$SRC_DIR" "$WORK/u-boot"
 
+if [[ -n ${E11_CACHE:-} && -s $E11_CACHE/$RKBIN_COMMIT.tar.gz ]]; then
+    mkdir "$WORK/rkbin"
+    tar xzf "$E11_CACHE/$RKBIN_COMMIT.tar.gz" -C "$WORK/rkbin" --strip-components=1 "rkbin-$RKBIN_COMMIT"
+else
 log "稀疏拉取 rockchip-linux/rkbin @ ${RKBIN_COMMIT}"
 git clone -q --filter=blob:none --no-checkout --depth 1 \
     https://github.com/rockchip-linux/rkbin.git "$WORK/rkbin"
@@ -50,6 +67,7 @@ git -C "$WORK/rkbin" fetch -q --depth 1 origin "$RKBIN_COMMIT"
 git -C "$WORK/rkbin" sparse-checkout init --cone
 git -C "$WORK/rkbin" sparse-checkout set bin/rk35 RKBOOT RKTRUST tools
 git -C "$WORK/rkbin" checkout -q FETCH_HEAD
+fi
 
 [ -f "$WORK/rkbin/bin/rk35/${DDR_BIN}" ] || die "rkbin 缺少 ${DDR_BIN}"
 [ -f "$WORK/rkbin/bin/rk35/${BL31_ELF}" ] || die "rkbin 缺少 ${BL31_ELF}"
@@ -95,6 +113,10 @@ grep -q 'while (\*data != IMAGE_PARAM_INVAL && \*data != 0)' cmd/source.c \
 log "应用 U 盘优先启动（仅 usb0 mmc1 mmc0，无网络/其他回退）与 E11 USB 供电补丁（usbboot.patch）"
 patch -p1 --forward < "$ROOT/uboot/usbboot/usbboot.patch" \
     || die "usbboot 补丁应用失败（radxa/u-boot commit 可能已变化）"
+# Override only the compiled environment; keep the three bootcmd_* definitions.
+if [[ ${E11_DEBUG_BOOT:-usb} == emmc ]]; then
+    sed -i 's/"boot_targets=" BOOT_TARGET_DEVICES(BOOTENV_DEV_NAME)/"boot_targets=mmc0 usb0 mmc1"/' include/config_distro_bootcmd.h
+fi
 patch -p1 --forward --fuzz=0 < "$ROOT/uboot/usbboot/e11-phy.patch" || die "E11 USB3 PHY patch failed"
 targets_block="$(sed -n '/^#define BOOT_TARGET_DEVICES/,/^$/p' include/configs/rockchip-common.h)"
 case "$targets_block" in
@@ -152,10 +174,9 @@ else
     log "netlog 未编译（默认关闭）"
 fi
 
-# usbboot：默认 boot_targets 应为 usb0 mmc1 mmc0 …（U 盘优先，其次 SD/eMMC）
-grep -aqF 'boot_targets=usb0 mmc1 mmc0' u-boot \
-    || die "默认 boot_targets 不是 U 盘优先（检查 usbboot.patch / rockchip-common.h）"
-log "默认启动顺序：usb0 -> mmc1 -> mmc0（U 盘无启动文件时回落到 eMMC；不回退网络）"
+grep -qx CONFIG_ENV_IS_NOWHERE=y .config || die 'Persistent environment forbidden'
+grep -aqF "boot_targets=$targets" u-boot || die 'Unexpected boot order'
+log "boot_targets=$targets"
 
 # keymode：音量- 进 Maskrom（rbrom）+ U-Boot DTB 中的 volume down 按键节点
 grep -aqF 'download key (VOL-) pressed' u-boot \
@@ -203,6 +224,14 @@ else
     done
 fi
 [ -n "$ITB" ] || die "未找到 FIT 格式的 u-boot.itb / uboot.img"
+
+if [[ ${E11_DEBUG_BOOT:-usb} == emmc ]]; then
+    grep -aqF "boot_targets=$targets" "$ITB" || die 'Wrong debug FIT'
+    python3 "$ROOT/tools/dev/e11-fit.py" "$ITB"
+    install -m644 "$ITB" "$OUT/u-boot-emmc.itb"
+    log "DEBUG ONLY: $OUT/u-boot-emmc.itb (persistent until replaced)"
+    exit 0
+fi
 
 # boot_merger 产出的 rk356x_spl_loader_*.bin 是升级工具格式，不是 eMMC 0x40 处的 RKNS idblock；
 # 直接用 U-Boot 自带的 mkimage -T rksd 生成 DDR + SPL 的 RKNS idblock（与成品 idbloader 同格式）
