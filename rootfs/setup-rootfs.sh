@@ -17,7 +17,7 @@ apt-get install -y --no-install-recommends \
     ntfs-3g btrfs-progs xfsprogs f2fs-tools \
     mmc-utils udisks2 cloud-guest-utils util-linux \
     sudo ca-certificates locales tzdata bash-completion \
-    network-manager iproute2 net-tools iputils-ping iw rfkill ethtool \
+    network-manager wpasupplicant iproute2 net-tools iputils-ping iw rfkill ethtool \
     chrony \
     openssh-server openssh-client curl wget tcpdump socat iperf3 \
     dnsutils traceroute mtr-tiny netcat-openbsd nm-tray \
