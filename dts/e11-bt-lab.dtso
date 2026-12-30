@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Apply offline to a symbol-enabled E11 DTB using fdtoverlay.
+/dts-v1/;
+/plugin/;
+
+&uart1 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&uart1m0_xfer &uart1m0_ctsn &uart1m0_rtsn>;
+    uart-has-rtscts;
+    status = "okay";
+
+    bluetooth {
+        compatible = "realtek,rtl8822es-bt", "realtek,rtl8822cs-bt";
+        enable-gpios = <&gpio2 15 0>; // GPIO2_PB7, active high
+    };
+};
