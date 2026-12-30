@@ -4,8 +4,8 @@
 #include <linux/pm_runtime.h>
 #include <linux/of.h>
 #include <linux/clk.h>
-#include <linux/clk-provider.h>
-#include <linux/gpio.h>
+#include <linux/gpio/consumer.h>
+static struct gpio_desc *pwdn, *avdd;
 #include <linux/i2c.h>
 #include <linux/delay.h>
 #include <media/v4l2-subdev.h>
@@ -32,18 +32,18 @@ static int rd(u16 a){
  return r==2?v:-EIO;
 }
 static void gc_down(void){
- gpio_set_value(120,0);
+ gpiod_set_value_cansleep(pwdn,1);
  clk_disable_unprepare(clk);
- gpio_set_value(121,0);
+ gpiod_set_value_cansleep(avdd,0);
  pm_runtime_put_sync(sub.dev);
 }
 static int gc_up(void){
  int r=pm_runtime_resume_and_get(sub.dev);
  if(r<0)return r;
- gpio_set_value(121,1);usleep_range(150,250);
- gpio_set_value(120,1);usleep_range(150,250);
+ gpiod_set_value_cansleep(avdd,1);usleep_range(150,250);
+ gpiod_set_value_cansleep(pwdn,0);usleep_range(150,250);
  r=clk_prepare_enable(clk);
- if(r){gpio_set_value(120,0);gpio_set_value(121,0);pm_runtime_put_sync(sub.dev);return r;}
+ if(r){gpiod_set_value_cansleep(pwdn,1);gpiod_set_value_cansleep(avdd,0);pm_runtime_put_sync(sub.dev);return r;}
  usleep_range(6000,8000);
  if(rd(0x3f0)!=0x20||rd(0x3f1)!=0x83){gc_down();return -ENODEV;}
  return 0;
@@ -86,19 +86,25 @@ static const struct v4l2_subdev_pad_ops pads={.get_fmt=fmt,.set_fmt=fmt,.get_fra
 static const struct v4l2_subdev_ops ops={.video=&video,.pad=&pads};
 static int begin(struct platform_device *p){
  struct device *dev=&p->dev;
- struct of_phandle_args spec={.args_count=1,.args={215}};
+ struct device_node *bus;
  struct i2c_adapter *ad;
  int r;
- if(!of_machine_is_compatible("rockchip,rk3566-box-demo"))return -ENODEV;
- r=devm_gpio_request_one(dev,120,GPIOF_OUT_INIT_LOW,"gc-pwdn");if(r)return r;
- r=devm_gpio_request_one(dev,121,GPIOF_OUT_INIT_LOW,"gc-avdd");if(r)return r;
- ad=i2c_get_adapter(2);if(!ad)return -EPROBE_DEFER;
+ if(!of_machine_is_compatible("chinaunicom,aiunibox-e11"))return -ENODEV;
+ if(!of_node_name_eq(dev->of_node,"e11-camera-test"))return -ENODEV;
+ bus=of_parse_phandle(dev->of_node,"i2c-bus",0);
+ if(!bus)return -EINVAL;
+ ad=of_get_i2c_adapter_by_node(bus);
+ of_node_put(bus);
+ if(!ad)return -EPROBE_DEFER;
  client=devm_i2c_new_dummy_device(dev,ad,0x37);i2c_put_adapter(ad);
  if(IS_ERR(client))return PTR_ERR(client);
- spec.np=of_find_node_by_path("/clock-controller@fdd20000");if(!spec.np)return -ENODEV;
- clk=of_clk_get_from_provider(&spec);of_node_put(spec.np);
+ pwdn=devm_gpiod_get(dev,"pwdn",GPIOD_OUT_HIGH);
+ if(IS_ERR(pwdn))return PTR_ERR(pwdn);
+ avdd=devm_gpiod_get(dev,"avdd",GPIOD_OUT_LOW);
+ if(IS_ERR(avdd))return PTR_ERR(avdd);
+ clk=devm_clk_get(dev,NULL);
  if(IS_ERR(clk))return PTR_ERR(clk);
- if(clk_get_rate(clk)!=24000000){clk_put(clk);return -EINVAL;}
+ if(clk_get_rate(clk)!=24000000)return -EINVAL;
  v4l2_subdev_init(&sub,&ops);sub.owner=THIS_MODULE;sub.dev=dev;sub.fwnode=dev_fwnode(dev);
  strscpy(sub.name,"e11-gc2083",sizeof(sub.name));sub.flags=V4L2_SUBDEV_FL_HAS_DEVNODE;
  sub.entity.function=MEDIA_ENT_F_CAM_SENSOR;
@@ -115,11 +121,11 @@ static int begin(struct platform_device *p){
  r=v4l2_async_register_subdev(&sub);if(!r)return 0;
  media_entity_cleanup(&sub.entity);
 free:v4l2_ctrl_handler_free(&ctrls);
-out:pm_runtime_disable(dev);clk_put(clk);return r;
+out:pm_runtime_disable(dev);return r;
 }
 static void end(struct platform_device *p){
  v4l2_async_unregister_subdev(&sub);media_entity_cleanup(&sub.entity);
- v4l2_ctrl_handler_free(&ctrls);pm_runtime_disable(&p->dev);clk_put(clk);
+ v4l2_ctrl_handler_free(&ctrls);pm_runtime_disable(&p->dev);
 }
 static const struct of_device_id ids[]={{.compatible="e11,camera-test"},{}};
 static struct platform_driver drv={.driver={.name="e11-gc2083",.of_match_table=ids},.probe=begin,.remove=end};

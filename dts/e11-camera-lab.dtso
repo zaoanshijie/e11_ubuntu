@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+&i2c2 {
+    pinctrl-0 = <&i2c2m1_xfer>;
+    clock-frequency = <100000>;
+    status = "okay";
+};
+&csi_dphy { status = "okay"; };
+&vicap_mmu { status = "okay"; };
+&vicap {
+    status = "okay";
+    ports {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        port@1 {
+            reg = <1>;
+            cifin: endpoint { remote-endpoint = <&csiout>; };
+        };
+    };
+};
+&{/} {
+    #address-cells = <2>;
+    #size-cells = <2>;
+    e11-camera-test {
+        compatible = "e11,camera-test";
+        pinctrl-names = "default";
+        pinctrl-0 = <&cam_clkout0>;
+        clocks = <&cru 215>; // CLK_CAM0_OUT
+        power-domains = <&power 8>;
+        avdd-gpios = <&gpio3 25 0>;
+        pwdn-gpios = <&gpio3 24 1>;
+        i2c-bus = <&i2c2>;
+        port { sensorout: endpoint {
+            data-lanes = <1 2>;
+            remote-endpoint = <&csiin>;
+        }; };
+    };
+    csi@fdfb0000 {
+        compatible = "rockchip,rk3568-mipi-csi2";
+        reg = <0 0xfdfb0000 0 0x10000>;
+        interrupt-parent = <&gic>;
+        interrupts = <0 8 4>, <0 9 4>;
+        clocks = <&cru 213>; // PCLK_CSI2HOST1
+        clock-names = "pclk";
+        resets = <&cru 255>; // SRST_P_CSI2HOST1
+        phys = <&csi_dphy>;
+        power-domains = <&power 8>;
+        ports {
+            #address-cells = <1>;
+            #size-cells = <0>;
+            port@0 { reg = <0>; csiin: endpoint {
+                remote-endpoint = <&sensorout>;
+                data-lanes = <1 2>;
+                bus-type = <4>;
+            }; };
+            port@1 { reg = <1>; csiout: endpoint { remote-endpoint = <&cifin>; }; };
+        };
+    };
+};
