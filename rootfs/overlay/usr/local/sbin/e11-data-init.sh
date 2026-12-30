@@ -15,6 +15,13 @@ DEV="/dev/disk/by-partuuid/$PARTUUID"
 
 log() { echo "[e11-data-init] $*"; }
 
+# Only the eMMC root may repair its GPT or initialize p3. Fail closed.
+root_source="$(findmnt -nro SOURCE / 2>/dev/null || true)"
+if [ "$(readlink -f -- "$root_source" 2>/dev/null || true)" != /dev/mmcblk0p2 ]; then
+    log "Not running from eMMC p2; skipping eMMC initialization"
+    exit 0
+fi
+
 # 等待 p3 设备节点（GPT 由刷机写入，内核按主 GPT 建立分区节点）
 for _ in $(seq 1 20); do
     [ -b "$DEV" ] && break
