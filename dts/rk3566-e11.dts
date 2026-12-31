@@ -645,7 +645,8 @@
 	non-removable;
 	pinctrl-names = "default";
 	pinctrl-0 = <&sdmmc1_bus4 &sdmmc1_cmd &sdmmc1_clk>;
-	sd-uhs-sdr104;
+	/* A822 on this board uses 3.3 V high speed, not SDR104. */
+	no-1-8-v;
 	status = "okay";
 };
 
@@ -907,6 +908,8 @@
 };
 
 &rknpu {
+	/* The separate IOMMU resource starts at 0xfde4b000. */
+	reg = <0x0 0xfde40000 0x0 0xb000>;
 	interrupt-names = "npu_irq";
 	rknpu-supply = <&vdd_npu>;
 	status = "okay";
