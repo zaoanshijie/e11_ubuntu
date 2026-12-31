@@ -107,6 +107,11 @@ chmod 0600 /etc/NetworkManager/system-connections/e11-eth0.nmconnection
 # Ubuntu Base 的 /usr/lib/NetworkManager/conf.d/10-globally-managed-devices.conf
 # 只托管 wifi/gsm/cdma；overlay 在 /etc 用同名文件覆盖以托管 eth0 + DHCP。
 # Ubuntu 24.04 默认以 ssh.socket 做套接字激活；若同时 enable ssh.service 会争用 22 端口
+# No SMART-capable drive is normal on USB/eMMC. Keep monitoring when present.
+install -d /etc/systemd/system/{smartmontools,nvmf-autoconnect}.service.d
+printf '%s\n' '[Service]' 'Environment="smartd_opts=-q nodev0startup"' > /etc/systemd/system/smartmontools.service.d/20-e11.conf
+# The packaged unit already orders itself after modprobe@nvme_fabrics.
+printf '%s\n' '[Unit]' 'ConditionPathExists=/dev/nvme-fabrics' > /etc/systemd/system/nvmf-autoconnect.service.d/20-e11.conf
 systemctl enable ssh.socket
 systemctl disable ssh.service 2>/dev/null || true
 systemctl enable NetworkManager.service
