@@ -64,7 +64,17 @@ log "内核源码树: $SRC，版本: $KVER"
 [ "$KVER" = "6.18.70" ] || log "注意: 内核版本不是已验证的 6.18.70，模块与文档需同步更新"
 
 # ---- 1. 放入 E11 DTS 并注册到 rockchip Makefile ----
-cp "$ROOT/dts/rk3566-e11.dts" arch/arm64/boot/dts/rockchip/rk3566-e11.dts
+# Opt in only: changing the alias can change DHCP leases and break remote access.
+e11_dts=arch/arm64/boot/dts/rockchip/rk3566-e11.dts
+cp "$ROOT/dts/rk3566-e11.dts" "$e11_dts"
+case "${E11_LAN_ALIAS:-ethernet0}" in
+    ethernet0) ;;
+    ethernet1)
+        [ "$(grep -Fc 'ethernet0 = &gmac1;' "$e11_dts")" = 1 ] || die "GMAC1 alias mismatch"
+        sed -i 's/ethernet0 = \&gmac1;/ethernet1 = \&gmac1;/' "$e11_dts"
+        ;;
+    *) die "E11_LAN_ALIAS must be ethernet0 or ethernet1" ;;
+esac
 if ! grep -q "rk3566-e11.dtb" arch/arm64/boot/dts/rockchip/Makefile; then
     sed -i '/rk3566-cx3566-z\.dtb/a dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-e11.dtb' \
         arch/arm64/boot/dts/rockchip/Makefile
@@ -90,7 +100,12 @@ log "kernelrelease: $KREL"
 # ---- 3. 编译 DTB ----
 log "编译 rk3566-e11.dtb"
 make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" rockchip/rk3566-e11.dtb
-cp arch/arm64/boot/dts/rockchip/rk3566-e11.dtb "$OUT/rk3566-e11.dtb"
+e11_dtb=${e11_dts%.dts}.dtb
+alias_name=${E11_LAN_ALIAS:-ethernet0}
+[ "$(fdtget "$e11_dtb" /aliases "$alias_name")" = /ethernet@fe010000 ] || die "GMAC1 alias path mismatch"
+[ "$(fdtget -p "$e11_dtb" /aliases | grep '^ethernet')" = "$alias_name" ] || die "ambiguous Ethernet aliases"
+log "E11 GMAC1 alias: $alias_name"
+cp "$e11_dtb" "$OUT/rk3566-e11.dtb"
 dtc -I dtb -O dts -o "$OUT/rk3566-e11.roundtrip.dts" "$OUT/rk3566-e11.dtb" \
     2> "$OUT/dtc-warnings.txt" || die "DTB 反编译失败"
 if [ -s "$OUT/dtc-warnings.txt" ]; then

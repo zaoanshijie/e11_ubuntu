@@ -1,4 +1,26 @@
-# E11 系统 MAC 来源核对 · 诊断预览 3
+# E11 系统 MAC 来源核对 · 诊断预览 4
+
+## RC4：让 GMAC1 在启动时取第二组地址
+
+只改 Linux 设备树别名，不改变网卡名称、NetworkManager 配置、U-Boot 或 Vendor Storage。适用范围：已验收 Linux06 主 FIT、Linux 6.18.70 USB、net.ifnames=0。Linux06 按别名后缀从 ethaddr / eth1addr 修补设备树。`ethernet1` 表示索引 1，并不要求 Linux 创建 eth1。**第二组只在确认与本机背标相符时才称为背标地址。** 不保证其他引导器按同样规则处理，也不保证第二组损坏时自动回退第一组。
+
+构建（Linux，安装 device-tree-compiler，包括 fdtget；两种构建不要同时共用源码树）：
+
+```bash
+OUT="$PWD/out/lan1" bash scripts/build-kernel.sh dtb
+E11_LAN_ALIAS=ethernet1 OUT="$PWD/out/lan2" bash scripts/build-kernel.sh dtb
+```
+
+默认 ethernet0 保持不变。构建脚本只修改内核工作树内的 DTS 副本，并检查只有一个 Ethernet 别名且路径指向 fe010000。实测两份重编件均为 133454 字节，仅偏移 120725（从零计）的字符 0/1 不同。非法参数已拒绝。旧机原版与重编默认版二进制摘要不同，排序反编译对照无语义差异。
+
+- ethernet0：`77eb70d04b62519268cd5284ef929ae31509a676abe2f70dc0bda09b6455ecd3`
+- ethernet1：`08f8904e4dce9c664c1cfbf862fd0bafe16b729dd710288d45ae52d33baf06be`
+
+旧机从原 USB 启动文件加载到 RAM 后，在 `fdt resize` 与 `booti` 间仅执行 `fdt rm /aliases ethernet0`、`fdt set /aliases ethernet1 /ethernet@fe010000`。两轮均确认网卡名 eth0、当前地址、永久地址及两项运行设备树 MAC 全部匹配 ID3 第二组，assign_type=0；WiFi 仍匹配 eFuse。首次在链路建立前采样，速率 -1，网关 1/2，日志确认第 21 秒完成激活。第二轮等待 nm-online 后 e11-eth0、千兆、DHCP 和网关 10/10 均通过。普通重启恢复第一组。
+
+第三轮直接从 USB 根分区单独加载上述 ethernet1 重编件，未在线修改别名。确认 eth0 四项地址命中 ID3 第二组，e11-eth0 自动连接，1000 Mbps，网关 10/10，p3 零写入。重编 ethernet0 仅离线比对；实际恢复使用原 USB 自带的 DTB。未测试断电冷启动或备用 FIT。
+
+**使用边界**：地址变化会导致 DHCP 租约、静态绑定和 SSH 入口改变。先核对本机第二组与网络冲突，准备可用的物理串口及原 DTB 备份；建议仅从串口一次性加载候选 DTB，不替换默认文件、不保存环境。该方案的恢复依赖下次启动继续加载原 DTB，永久覆盖后不会自动还原。不要将 DTB 当作引导镜像写入 eMMC。
 
 ## RC3：原厂 Android 的 GMAC1 取址路径
 
