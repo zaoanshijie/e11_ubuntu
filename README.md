@@ -1,5 +1,13 @@
 # e11_ubuntu
 
+## 2027-01-01 · 集成 RC7（源码与诊断工具预发布）
+
+**[当前状态、测试边界、下一步](docs/STATUS.md)** · [集成发布说明](docs/release-notes/integration-v0.1.8-rc7.md) · [主分支 CI](https://github.com/zaoanshijie/e11_ubuntu/actions/workflows/build.yml)
+
+已合入引导 RC6 和系统网络 RC1–RC6。默认 USB 优先、LAN 第一组；蓝牙私有构建与第二组 LAN 均需显式启用。不是整盘稳定版。不要按旧文档写入 GPT、完整引导区或初始化 p3。CI USB 产物仅供隔离测试，不是板级验收结果。
+
+## 历史版本记录（以下操作不作为 RC7 安装说明）
+
 > **U-Boot RC6 预发布：[配置恢复与测试](docs/uboot-rc6.md) · [普通合成与回读](docs/uboot-rc5.md) · [沿用的固件实测记录](docs/uboot-rc5-tests.md)**。本标签不发布通用整段引导镜像。只使用 Release 的分段 ZIP；下文历史版本整包、分区和安装说明不适用于本版本。
 
 > **2026-12-30 集成预发布**：[总体流程、启动核验与逐驱动记录](docs/16-integration.md)。新机先读[屏幕测试清单](docs/port/panel.md)。不是已验收刷机包；勿用历史分区步骤覆盖原机。
