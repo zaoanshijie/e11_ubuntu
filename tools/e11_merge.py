@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""E11 RC5: offline only. Never open block devices, never overwrite files."""
+"""E11 RC6: offline only. Never open block devices, never overwrite files."""
+import json
+import re
 import argparse
 import hashlib
 import os
@@ -32,7 +34,11 @@ def read(p, sizes):
     return data
 
 
-def vendor(middle):
+V, SLOT = 0x380000-START, 65536
+BLANK = (bytes(SLOT), b'\xff'*SLOT)
+
+
+def vendor(middle, partial=False):
     versions = {}
     for i in range(4):
         off = 0x380000-A+i*65536
@@ -48,13 +54,96 @@ def vendor(middle):
         for j in range(n):
             key, pos, size, _ = struct.unpack_from('<4H', x, 16+8*j)
             require(key not in items and pos == cursor and size and pos+size <= used, 'Vendor 条目异常')
-            items[key] = size
+            items[key] = x[1024+pos:1024+pos+size]
             cursor += (size+63) & ~63
         require(cursor == used, 'Vendor 目录异常')
-        versions[ver] = items
+        versions[ver] = (i, items, x)
+    if partial:
+        return versions
     require(versions, '无有效厂商数据，拒绝填零')
-    latest = versions[max(versions)]
-    require(latest.get(3) == 12 and latest.get(1) and latest.get(2) == latest.get(4) == 6, '身份记录不完整')
+    latest = versions[max(versions)][1]
+    require(len(latest.get(3, b'')) == 12 and latest.get(1) and
+            len(latest.get(2, b'')) == len(latest.get(4, b'')) == 6, '身份记录不完整')
+    return latest
+
+
+def config(path):
+    def unique(pairs):
+        require(len(dict(pairs)) == len(pairs), '重复配置键')
+        return dict(pairs)
+    c = json.loads(read(path, range(1, 4097)).decode('utf-8-sig'), object_pairs_hook=unique)
+    require(isinstance(c, dict) and {'sn', 'mac', 'cuie'} <= set(c) <=
+            {'sn', 'mac', 'cuie', 'lan', 'lan2', 'wifi', 'bt'} and
+            all(isinstance(v, str) for v in c.values()), '需要 sn/mac/cuie 字符串，可选 lan/lan2/wifi/bt')
+    require(re.fullmatch('[A-Za-z0-9]{22}', c['sn']) and re.fullmatch('[0-9]{15}', c['cuie']), 'SN 或 CUIE 格式错误')
+    for k in set(c)-{'sn', 'cuie'}:
+        require(re.fullmatch(r'(?i:[a-f0-9]{12}|[a-f0-9]{2}([:-])[a-f0-9]{2}(?:\1[a-f0-9]{2}){4})', c[k]), 'MAC 格式错误: '+k)
+        c[k] = bytes.fromhex(c[k].replace(':', '').replace('-', ''))
+    require(c['mac'] in (c.get('lan'), c.get('lan2', c['mac'])), '背标 MAC 必须对应一个 LAN')
+    return c
+
+
+def recover(raw, c, derive, replace):
+    versions = vendor(raw[A-START:B-START], partial=True)
+    ver = max(versions, default=1)
+    idx, items, original = versions.get(ver, (-1, {}, bytes(SLOT)))
+    nxt = (idx+1) % 4
+    off = V+nxt*SLOT
+    require(raw[off:off+SLOT] in BLANK and ver < 0xfffffffe, '无空闲下一槽或版本溢出')
+    require(not {1, 2, 3, 4} <= items.keys(), '基础身份完整，请用普通合成')
+    require(original[-8:-4] == bytes(4), '未知 Vendor 校验字段，停止')
+    for _, history, _ in versions.values():
+        require(all(history[k] == items.get(k) for k in history.keys() & {1, 2, 3, 4, 38}),
+                '历史槽存在不同身份记录，先人工核对')
+    if 38 in items:
+        require(items[38].startswith(c['cuie'].encode()+b'_'), 'CUIE 与 ID38 冲突')
+    else:
+        print('CUIE: format checked only; ID38 unavailable, not created')
+    previous = items.get(3, b'')
+    require(not previous or len(previous) == 12, '双 LAN 长度异常')
+    lan = c.get('lan', previous[:6])
+    lan2 = c.get('lan2', c['mac'])
+    require(lan, '无第一组 LAN，必须指定 lan')
+    require(not previous or lan == previous[:6], '已有 LAN1 冲突')
+    if replace:
+        require(len(versions) == 1 and idx == 0 and ver == 2 and set(items) == {3} and
+                lan2 == c['mac'] and previous[6:] != lan2, '仅允许旧机单槽 V2 仅含双 LAN 时恢复 LAN2')
+    else:
+        require(not previous or lan2 == previous[6:], '已有 LAN2 冲突')
+    values = {3: lan+lan2}
+    for key, name, delta in [(2, 'wifi', -20000), (4, 'bt', 20000)]:
+        val = c.get(name, items.get(key))
+        if val is None:
+            require(derive, '缺少 '+name+'，请手动指定或显式 --derive-radio')
+            number = int.from_bytes(c['mac'], 'big')+delta
+            require(0 < number < 2**48, '推算越界')
+            val = number.to_bytes(6, 'big')
+            print('Estimated, NOT verified:', name)
+        values[key] = val
+    macs = [lan, lan2, values[2], values[4]]
+    require(len(set(macs)) == 4 and all(len(m) == 6 and m not in (bytes(6), b'\xff'*6)
+            and (i == 3 or not m[0] & 1) for i, m in enumerate(macs)), 'MAC 无效或重复')
+    values[1] = c['sn'].encode()+b'\0'
+    slot = bytearray(original)
+    used = struct.unpack_from('<H', slot, 12)[0]
+    count = len(items)
+    if replace:
+        slot[1030:1036] = lan2
+    for key, val in values.items():
+        if key in items:
+            require(items[key] == val or (key == 3 and replace), '已有身份冲突 ID '+str(key))
+            continue
+        require(count < 126 and used+64 <= 64504, '厂商槽空间不足')
+        struct.pack_into('<4H', slot, 16+8*count, key, used, len(val), 0)
+        slot[1024+used:1024+used+len(val)] = val
+        count += 1
+        used += 64
+    struct.pack_into('<4sI4H', slot, 0, b'DVKR', ver+1, (nxt+1)%4, count, used, 64504-used)
+    struct.pack_into('<I', slot, SLOT-4, ver+1)
+    result = raw[:off]+slot+raw[off+SLOT:]
+    require(vendor(result[A-START:B-START]) == {**items, **values}, '恢复记录回读异常')
+    print('Vendor: new slot', nxt, 'version', ver+1, 'added IDs', sorted(values.keys()-items.keys()), 'replace LAN2:', replace)
+    return result
 
 
 def gpt(x):
@@ -79,13 +168,18 @@ def gpt(x):
             all(p[0] >= 73728 for p in parts[8:]))), '非支持的 GPT 布局')
 
 
-def parse(raw):
+def parse(raw, recovery=False):
     if len(raw) == END:
         gpt(raw)
         raw = raw[START:]
     require(len(raw) == END-START and b'\xcc'*512 not in raw, '长度错误或读盘填充异常')
     front, rear = raw[:A-START], raw[B-START:C-START]
     factory = sha(front) == '6e58e316092ff3e96e68e4048c22be61360d181b1606e0122ced2d5f9eca4222'
+    rc1 = (sha(front), sha(rear)) == (
+        '44bf3f9c00cf9679aea0fe2458488a5635d1826306d7c6b2b80e468def98f607',
+        '028ca0d6109babfa788f6d95db36c56f78a3625af23f22df42dffc1c1fe18baa')
+    if recovery and rc1:
+        return raw
     if factory:
         require(sha(rear) == '0989376b84ace55f8849d60cc750bd6c915da56a8658f35ff78d17c4d6dcd26e' and
                 raw[C-START:C-START+len(rear)] == rear, '原厂 FIT 副本不匹配')
@@ -94,7 +188,8 @@ def parse(raw):
             (FRONT, REAR), (FRONT, '648a5764d929a15a4a44e16b86112da6e1819e947fb312cfbd7ed063548693b4'),
             ('14c7e43544cbb11f69bb20a52bc1ac05e102b18c177ca725e022f15d035b78bf',
              'd4ccd7266d09cbfd32c6b7ba1bfb8387e699239f5a0003169b3be3513bbc95be')}, '未知或损坏的 IDB/FIT 组合，停止')
-    vendor(raw[A-START:B-START])
+    if not recovery:
+        vendor(raw[A-START:B-START])
     return raw
 
 
@@ -119,10 +214,17 @@ def main():
     action.add_argument('--out', type=Path)
     action.add_argument('--verify', type=Path, help='对比从 LBA 0x40 回读的 33521664 字节')
     p.add_argument('--sha256', help='独立确认的输入摘要，写文件或核对时必填')
+    p.add_argument('--config', type=Path, help='本机背标 JSON；仅补缺，须配合 --backup')
+    p.add_argument('--derive-radio', action='store_true', help='显式允许估算缺失的 WiFi/BT 地址')
+    p.add_argument('--replace-legacy-lan2', action='store_true', help='仅旧 V2 单槽 LAN 布局，按背标修正 LAN2')
     a = p.parse_args()
+    require(a.config or not (a.derive_radio or a.replace_legacy_lan2), '恢复选项需要 --config')
+    require(not a.config or (a.backup and not a.extract), '恢复仅支持 --backup 和 check/out/verify')
     if a.backup:
         source = read(a.backup, [END, END-START])
-        raw = parse(source)
+        raw = parse(source, bool(a.config))
+        if a.config:
+            raw = recover(raw, config(a.config), a.derive_radio, a.replace_legacy_lan2)
     else:
         require(not a.extract, '只可从原备份提取')
         source = read(a.data, [40+B-A+END-C])

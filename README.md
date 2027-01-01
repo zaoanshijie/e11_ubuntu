@@ -1,6 +1,6 @@
 # e11_ubuntu
 
-> **U-Boot RC5 专用入口：[合成与回读指南](docs/uboot-rc5.md) · [移植、修复与实测记录](docs/uboot-rc5-tests.md)**。本标签不发布通用整段引导镜像。只使用 Release 的分段 ZIP；下文历史版本整包、分区和安装说明不适用于本版本。
+> **U-Boot RC6 预发布：[配置恢复与测试](docs/uboot-rc6.md) · [普通合成与回读](docs/uboot-rc5.md) · [沿用的固件实测记录](docs/uboot-rc5-tests.md)**。本标签不发布通用整段引导镜像。只使用 Release 的分段 ZIP；下文历史版本整包、分区和安装说明不适用于本版本。
 
 > **2026-12-30 集成预发布**：[总体流程、启动核验与逐驱动记录](docs/16-integration.md)。新机先读[屏幕测试清单](docs/port/panel.md)。不是已验收刷机包；勿用历史分区步骤覆盖原机。
 
