@@ -150,6 +150,13 @@ fi
 log "bootfix 已配置：真实 MAC 由 vendor storage 单次写入；DWC3 super-speed；可选 vsel-gpios 静默"
 # vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
 export KCFLAGS="${KCFLAGS:--Wno-error}"
+# Only pair the primary watchdog FIT with its aware SPL, never a legacy loader.
+case ${E11_WDT:-0} in
+    0) ;;
+    1) [[ ${E11_FIXED_SPL:-0} == 1 ]] || die 'E11_WDT requires E11_FIXED_SPL=1'
+       patch --batch --forward --fuzz=0 -p1 < "$ROOT/uboot/usbboot/linux-watchdog.patch" ;;
+    *) die 'E11_WDT must be 0 or 1' ;;
+esac
 # Lab only: use the two fixed E11 FIT offsets, never Android A/B selection in SPL.
 case "${E11_FIXED_SPL:-0}" in
     0) ;;
@@ -295,6 +302,11 @@ if [[ ${E11_FIXED_SPL:-0} == 1 ]]; then
     (( $(stat -c%s "$IDB") <= 524288 )) || die 'IDB slot overflow'
     install -m644 "$IDB" "$OUT/idbloader.img"
     install -m644 "$ITB" "$OUT/u-boot.itb"
+    if [[ ${E11_WDT:-0} == 1 ]]; then
+        grep -aFq 'E11-WDT: primary timeout; backup only' "$IDB" || die 'Missing watchdog SPL'
+        grep -aFq 'E11-WDT: armed' "$ITB" && grep -aFq 'E11-WDT: disarmed' "$ITB" || die 'Missing watchdog handoff'
+        if grep -aEq 'LAB06|E11-PROBE06' "$IDB" "$ITB"; then die 'Test firmware rejected'; fi
+    fi
     # Match the full zero-padded primary slot read by the RC4 preflight.
     slot_sha=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read().ljust(2**21, bytes(1))).hexdigest())' "$ITB")
     sed -e "s/bfae7c0fda6dab4eb790ee9aa96f0d83afc5f22c95972e8f37491fed8a9d60d1/$slot_sha/" \

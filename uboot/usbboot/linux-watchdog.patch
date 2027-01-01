@@ -1,0 +1,124 @@
+--- a/common/spl/spl_fit.c
++++ b/common/spl/spl_fit.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <common.h>
++#include <asm/io.h>
+ #include <boot_rkimg.h>
+ #include <errno.h>
+ #include <fdt_support.h>
+@@ -795,6 +796,17 @@
+ 
+ 	printf("Trying fit image at 0x%lx sector\n", sector_offs);
+ 	for (i = 0; i < CONFIG_SPL_FIT_IMAGE_MULTIPLE; i++) {
++		if (!i && sector == 0x4000 && info->bl_len == 512 &&
++		    readl((void *)CONFIG_ROCKCHIP_BOOT_MODE_REG) == 0xe1100601) {
++			/* Only consume our own volatile cookie. Never write misc. */
++			writel(0, (void *)CONFIG_ROCKCHIP_BOOT_MODE_REG);
++			if (readl((void *)CONFIG_ROCKCHIP_BOOT_MODE_REG))
++				return -EIO;
++			if (readl((void *)0xfdd200e0) & BIT(4)) {
++				puts("E11-WDT: primary timeout; backup only\n");
++				continue;
++			}
++		}
+ 		if (i > 0) {
+ 			sector_offs +=
+ 			   i * ((CONFIG_SPL_FIT_IMAGE_KB << 10) / info->bl_len);
+--- a/common/autoboot.c
++++ b/common/autoboot.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <common.h>
++#include <asm/io.h>
+ #include <autoboot.h>
+ #include <bootretry.h>
+ #include <cli.h>
+@@ -347,6 +348,60 @@
+  */
+ __weak void autoboot_command_fail_handle(void) {}
+ 
++/* RK3566 E11: bound automatic boot only. Never arm in a rescue shell. */
++#define E11_MODE ((void *)CONFIG_ROCKCHIP_BOOT_MODE_REG)
++#define E11_HOLD ((void *)0xfdc20104)
++#define E11_WDT  ((void *)0xfe600000)
++#define E11_RST  ((void *)0xfdd20468)
++static bool e11_active;
++static u32 e11_hold, e11_mode;
++
++void e11_guard_stop(void)
++{
++	if (!e11_active)
++		return;
++	/* CRU SOFTRST_CON26: pulse only P_WDT_NS and T_WDT_NS. */
++	writel(0x00600060, E11_RST);
++	udelay(10);
++	writel(0x00600000, E11_RST);
++	udelay(10);
++	if (readl(E11_WDT) & 1)
++		panic("E11-WDT: failed to stop");
++	if (readl(E11_MODE) == 0xe1100601)
++		writel(e11_mode, E11_MODE);
++	writel(0x40000 | e11_hold, E11_HOLD);
++	e11_active = false;
++	puts("E11-WDT: disarmed\n");
++}
++
++static void e11_guard_start(void)
++{
++	e11_mode = readl(E11_MODE);
++	if ((e11_mode && e11_mode != 0x5242c300) ||
++	    (readl((void *)0xfdd20368) & 0x6000) ||
++	    (readl(E11_RST) & 0x60) || (readl(E11_WDT) & 1) ||
++	    !(readl((void *)0xfdd200dc) & BIT(1))) {
++		puts("E11-WDT: unavailable\n");
++		return;
++	}
++	/* Vendor BL31 v1.44 sets reset hold. Preserve OS_REG0 across WDT. */
++	e11_hold = readl(E11_HOLD) & BIT(2);
++	writel(0x40000, E11_HOLD);
++	writel(0xe1100601, E11_MODE);
++	if ((readl(E11_HOLD) & BIT(2)) || readl(E11_MODE) != 0xe1100601) {
++		writel(e11_mode, E11_MODE);
++		writel(0x40000 | e11_hold, E11_HOLD);
++		puts("E11-WDT: cookie failed\n");
++		return;
++	}
++	e11_active = true;
++	/* 2^31 cycles at 24 MHz, approximately 89 seconds. */
++	writel(0xff, E11_WDT + 4);
++	writel(1, E11_WDT);
++	writel(0x76, E11_WDT + 12);
++	puts("E11-WDT: armed\n");
++}
++
+ void autoboot_command(const char *s)
+ {
+ 	debug("### main_loop: bootcmd=\"%s\"\n", s ? s : "<UNDEFINED>");
+@@ -356,7 +411,9 @@
+ 		int prev = disable_ctrlc(1);	/* disable Control C checking */
+ #endif
+ 
++		e11_guard_start();
+ 		run_command_list(s, -1, 0);
++		e11_guard_stop();
+ 		autoboot_command_fail_handle();
+ 
+ #if defined(CONFIG_AUTOBOOT_KEYED) && !defined(CONFIG_AUTOBOOT_KEYED_CTRLC)
+--- a/arch/arm/lib/bootm.c
++++ b/arch/arm/lib/bootm.c
+@@ -96,6 +96,12 @@
+ 
+ 	board_quiesce_devices(images);
+ 
++	if (!fake) {
++		extern void e11_guard_stop(void);
++
++		e11_guard_stop();
++	}
++
+ 	/* Flush all console data */
+ 	flushc();
+ 
