@@ -124,6 +124,16 @@ def main():
             init = re.findall(r'rtw_macaddr_cfg mac addr:([\da-fA-F:]{17})', log)
             r['init=current'] = mac(init[-1]) == cur if init and valid(cur) else None
             r['random_warning_seen'] = 'assign random MAC' in log if init else None
+    report['bluetooth'] = None
+    for hci in Path('/sys/class/bluetooth').glob('hci*'):
+        if not re.fullmatch(r'hci[0-9]+', hci.name) or 'fe650000.serial' not in hci.resolve().parts:
+            continue
+        info = command(['/usr/bin/btmgmt', '-i', hci.name[3:], 'info'])
+        found = re.findall(r'^\s*addr ([0-9a-fA-F:]{17}) version ', info, re.M)
+        addr = mac(found[0]) if len(found) == 1 else None
+        vendor = refs['ID4.bt']
+        report['bluetooth'] = {'controller': hci.name,
+                               'equals_ID4': addr == vendor if valid(addr) and valid(vendor) else None}
     print(json.dumps(report, indent=2))
 
 

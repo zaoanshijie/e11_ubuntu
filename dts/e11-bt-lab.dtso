@@ -11,6 +11,7 @@
 
     bluetooth {
         compatible = "realtek,rtl8822es-bt", "realtek,rtl8822cs-bt";
+        device-wake-gpios = <&gpio2 17 0>;
         enable-gpios = <&gpio2 15 0>; // GPIO2_PB7, active high
     };
 };
