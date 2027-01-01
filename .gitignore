@@ -1,3 +1,6 @@
+# RC5: never stage old full boot-region images
+/bootloader/cx3566z_boot_0x40_to_32mb.bin*
+*.e11data
 # E11 Ubuntu build outputs
 out/
 .work/
