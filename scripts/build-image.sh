@@ -83,12 +83,29 @@ KVER="$(cat "$WORK/kernel/kernel-version.txt")"
 [ -f "$WORK/kernel/rk3566-e11.dtb" ] || die "内核包缺少 rk3566-e11.dtb"
 [ -d "$WORK/kernel/modules/lib/modules/$KVER" ] || die "内核包缺少模块目录 $KVER"
 log "内核版本: $KVER"
+# Private opt-in only. Never include vendor firmware in the public kernel tar.
+if [[ -n ${E11_BT_LOCAL:-} ]]; then
+    [[ -z ${CI:-} && $KVER == 6.18.70 ]] || die 'Bluetooth supplement is local-only for 6.18.70'
+    bt=$(realpath "$E11_BT_LOCAL")
+    [[ $bt/ != "$(realpath "$OUT")/"* ]] || die 'keep private files outside OUT'
+    bash "$ROOT/scripts/check-bt-local.sh" "$bt" "$WORK/kernel"
+    install -m644 "$bt/Image" "$WORK/kernel/Image"
+    install -m644 "$bt/rk3566-e11.dtb" "$WORK/kernel/rk3566-e11.dtb"
+    mkdir "$WORK/kernel/modules/lib/modules/$KVER/updates"
+    install -m644 "$bt"/{hci_uart,btrtl}.ko "$WORK/kernel/modules/lib/modules/$KVER/updates/"
+    log 'PRIVATE: images contain vendor firmware; do not publish'
+fi
 
 log "解压 Ubuntu rootfs"
 ROOTFS="$WORK/rootfs"
 sudo rm -rf "$ROOTFS"
 sudo mkdir -p "$ROOTFS"
 sudo tar --zstd -xpf "$ROOTFS_TAR" -C "$ROOTFS" --numeric-owner
+if [[ -n ${E11_BT_LOCAL:-} ]]; then
+    sudo install -d -m755 "$ROOTFS/usr/lib/firmware/rtl_bt"
+    sudo install -m644 "$bt"/rtl_bt/rtl8822es_{fw,config}.bin "$ROOTFS/usr/lib/firmware/rtl_bt/"
+    test -x "$ROOTFS/usr/bin/btmgmt" || die 'BlueZ missing from private rootfs'
+fi
 sudo install -Dm755 "$ROOT/tools/e11-storage.py" "$ROOTFS/usr/local/sbin/e11-info"
 sudo ln -sfn e11-info "$ROOTFS/usr/local/sbin/e11-install"
 
