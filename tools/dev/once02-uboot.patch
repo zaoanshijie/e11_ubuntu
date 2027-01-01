@@ -1,0 +1,31 @@
+--- a/arch/arm/mach-rockchip/boot_mode.c
++++ b/arch/arm/mach-rockchip/boot_mode.c
+@@ -157,6 +157,14 @@
+ 	 * reboot loader/bootloader/fastboot > misc partition "recovery" > reboot xxx.
+ 	 */
+ 	reg_boot_mode = readl((void *)CONFIG_ROCKCHIP_BOOT_MODE_REG);
++	/* Consume once even if recovery wins. Do not save the environment. */
++	if (reg_boot_mode == 0xe1100001) {
++		writel(BOOT_NORMAL, (void *)CONFIG_ROCKCHIP_BOOT_MODE_REG);
++		if (readl((void *)CONFIG_ROCKCHIP_BOOT_MODE_REG) != BOOT_NORMAL) {
++			printf("E11-ONCE: request clear failed\n");
++			reg_boot_mode = BOOT_NORMAL;
++		}
++	}
+ 	if (reg_boot_mode == BOOT_LOADER) {
+ 		printf("boot mode: loader\n");
+ 		boot_mode[PH] = BOOT_MODE_LOADER;
+@@ -174,6 +182,13 @@
+ 		boot_mode[PM] = BOOT_MODE_RECOVERY;
+ 	} else {
+ 		switch (reg_boot_mode) {
++		case 0xe1100001:
++			if (!env_set("boot_targets", "mmc0 usb0 mmc1"))
++				printf("E11-ONCE: mmc0 first, request consumed\n");
++			else
++				printf("E11-ONCE: target selection failed\n");
++			boot_mode[PL] = BOOT_MODE_NORMAL;
++			break;
+ 		case BOOT_NORMAL:
+ 			printf("boot mode: normal\n");
+ 			boot_mode[PL] = BOOT_MODE_NORMAL;

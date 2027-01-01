@@ -285,6 +285,7 @@
 		compatible = "syscon-reboot-mode";
 		offset = <0x200>;
 		mode-normal = <BOOT_NORMAL>;
+		mode-e11-emmc = <0xe1100001>;
 		mode-loader = <BOOT_BL_DOWNLOAD>;
 		mode-bootloader = <BOOT_BL_DOWNLOAD>;
 		mode-recovery = <BOOT_RECOVERY>;
