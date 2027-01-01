@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Read-only comparison for E11. No addresses or identifiers in output."""
 import json
 import re
@@ -70,7 +70,29 @@ def command(args):
         return ''
 
 
+def efuse_check(text, cur, perm, vendor):
+    # RTL8822ES logical EEPROM offset 0x16a; never print the map.
+    left, sep, right = text.partition('\nHW eFuse Map\n')
+    if not sep or 'Driver eFuse Map From HW' not in left or 'fail' in text.lower():
+        raise ValueError('hardware map unavailable')
+    def address(part):
+        rows = [line.split()[1:] for line in part.splitlines() if line.startswith('0x160\t')]
+        if len(rows) != 1 or len(rows[0]) != 16:
+            raise ValueError('unexpected efuse row')
+        data = bytes.fromhex(''.join(rows[0]))
+        if len(data) != 16 or not valid(data[10:]):
+            raise ValueError('invalid efuse data')
+        return data[10:]
+    hw = address(right)
+    return {k: hw == x if valid(x) else None for k, x in
+            [('cache', address(left)), ('current', cur), ('permanent', perm), ('ID2', vendor)]}
+
+
 def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--efuse', action='store_true', help='read RTL8822ES hardware map (temporarily wakes WiFi)')
+    args = parser.parse_args()
     with open('/dev/mmcblk0', 'rb', buffering=0) as f:
         f.seek(0x380000)
         version, refs = decode(f.read(262144))
@@ -91,6 +113,11 @@ def main():
                 r[prop] = match(dt, refs)
                 r[prop+'=current'] = dt == cur if valid(dt) and valid(cur) else None
         else:
+            if args.efuse:
+                if read(p/'device/vendor').strip().lower() != b'0x024c' or read(p/'device/device').strip().lower() != b'0xa822':
+                    raise ValueError('unexpected SDIO device')
+                data = read(Path('/proc/net/rtl88x2es/wlan0/efuse_map'))
+                r['efuse_equals'] = efuse_check(data.decode('ascii'), cur, perm, refs['ID2.wifi'])
             param = read(Path('/sys/module/88x2es/parameters/rtw_initmac'))
             r['override'] = param.strip() not in (b'', b'(null)') if param else None
             log = command(['/usr/bin/dmesg'])

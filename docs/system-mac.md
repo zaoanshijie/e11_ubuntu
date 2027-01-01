@@ -1,4 +1,27 @@
-# E11 系统 MAC 来源核对 · 诊断预览 1
+# E11 系统 MAC 来源核对 · 诊断预览 2
+
+## RC2：实机验证与系统修复
+
+- 原厂备份四份 FIT 的引导器 FDT 均把 ethernet1 指向 fe010000，ethernet0 指向 fe2a0000；两者均 disabled，属于通用评估板配置，不能据此认定 Android 内核的最终选择。当前 Linux 的 ethernet0 指向 fe010000。
+- `sudo e11-mac-audit --efuse`（独立版 `sudo python3 -I e11_mac_audit.py --efuse`）仅对 024c:a822 读取驱动 efuse_map。按 `include/hal_pg.h` 的 0x16A 从缓存与 HW eFuse Map 两段分别取 6 字节。旧机硬件、缓存、永久地址、当前地址一致，均不同于重建 ID2。此选项会短暂唤醒无线芯片，驱动在读取失败路径可能未恢复省电模式，不作为开机服务。不写 eFuse，不打印原始映射。保持 WiFi 硬件地址，不用推算值覆盖。
+- LAN1 → LAN2 → LAN1 试验：切换前、试验中、恢复后三次均核对活动配置、实际 MAC、DHCP 默认路由和网关响应。租约分组 A → B → A，原 SSH 恢复，试验连接和定时器已清理；普通重启前后有线和无线地址逐字节不变。仅验证一次正常往返，不代表异常断电或后台服务被杀的回退也已验收。
+- 发现构建 `cp -a` 保留构建用户 UID，旧机日志 `File owner (1001) is insecure`，实际依赖临时 Wired connection 1。改为不继承属主、逐项检查、显式设置 keyfile root:root 0600。旧机 USB 对照 overlay 精确修正 19 项属主，不递归处理系统目录，不修改数据初始化服务。新的 RootFS 构建仅安装诊断命令，不安装切换工具。不是整盘镜像。修复后第二次串口重启，正式 e11-eth0 自动接管，网关 2/2，千兆，原属主警告消失，系统 running，p3 零写入。独立临时目录中以 UID 1001、目录 0775 输入复测构建复制片段，输出 root:root、目录 0755、连接 0600、诊断 0755；未完整重构 RootFS。
+
+### 临时 LAN2 试验（开发用）
+
+仅限已确认第二组属于本机、网络中无冲突且有本地串口的 E11 USB 实验机。会中断 SSH、改变 DHCP 地址，可能在系统日志留下地址。仅限无特殊路由、认证、VLAN 或固定 IP 的简单 DHCP 环境，试验配置暂禁 IPv6。不检查其他主机是否已使用目标 MAC。请先检查同目录两个脚本来源，在 root 独占目录操作：
+
+```bash
+sudo install -d -m 700 /run/e11-lab-mac
+sudo install -m 600 e11_mac_audit.py e11_lan_trial.py /run/e11-lab-mac/
+sudo python3 -I /run/e11-lab-mac/e11_lan_trial.py
+sudo systemd-run --unit=e11-lan-check --collect /usr/bin/python3 -I /run/e11-lab-mac/e11_lan_trial.py --trial-lan2
+sudo journalctl -u e11-lan-check --no-pager
+```
+
+不带参数只预检。试验只建非持久、禁止自动连接的临时配置，先安排 100 秒后重新激活原 UUID 的独立定时器，正常路径立即恢复并取消。NetworkManager 或 DHCP 故障可能使恢复失败；串口用 `nmcli con show` 确认原 UUID 后 `sudo nmcli con up uuid 原UUID ifname eth0`。不要反复发起试验。无永久切换功能。
+
+## RC1 原始观察（以下为硬件映射核验前的记录）
 
 适用于 E11、Ubuntu USB、Linux 6.18.70、Linux06 主 FIT。基于 RC6 main 535c2e8。本次没有固件、网络配置或系统镜像更新。仅旧机在线，新机只核对原厂备份。
 

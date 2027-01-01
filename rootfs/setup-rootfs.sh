@@ -103,7 +103,9 @@ fi
 
 echo "[setup-rootfs] enable services"
 # NetworkManager 系统连接文件权限要求 0600（overlay 经 cp -a 带入，显式确保）
+chown root:root /etc/NetworkManager/system-connections/e11-eth0.nmconnection
 chmod 0600 /etc/NetworkManager/system-connections/e11-eth0.nmconnection
+test "$(stat -c '%u:%g:%a' /etc/NetworkManager/system-connections/e11-eth0.nmconnection)" = 0:0:600
 # Ubuntu Base 的 /usr/lib/NetworkManager/conf.d/10-globally-managed-devices.conf
 # 只托管 wifi/gsm/cdma；overlay 在 /etc 用同名文件覆盖以托管 eth0 + DHCP。
 # Ubuntu 24.04 默认以 ssh.socket 做套接字激活；若同时 enable ssh.service 会争用 22 端口

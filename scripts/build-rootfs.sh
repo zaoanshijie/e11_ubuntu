@@ -61,7 +61,17 @@ sudo cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
 # ---- 注入 overlay 与 chroot 配置脚本 ----
 if [ -d "$ROOT/rootfs/overlay" ]; then
     log "复制 rootfs overlay"
-    sudo cp -a "$ROOT/rootfs/overlay/." "$ROOTFS/"
+    # Never import the builder UID into /etc, /usr or NM keyfiles.
+    sudo cp -a --no-preserve=ownership "$ROOT/rootfs/overlay/." "$ROOTFS/"
+    while IFS= read -r -d '' rel; do
+        [ "$(sudo stat -c '%u:%g' "$ROOTFS/$rel")" = 0:0 ] || die "overlay 非 root 所有: /$rel"
+        if [ ! -L "$ROOTFS/$rel" ]; then
+            sudo chmod go-w "$ROOTFS/$rel"
+        fi
+    done < <(find "$ROOT/rootfs/overlay" -mindepth 1 -printf '%P\0')
+    sudo chmod go-w "$ROOTFS"
+    sudo chmod 0600 "$ROOTFS/etc/NetworkManager/system-connections/e11-eth0.nmconnection"
+    sudo install -D -o root -g root -m 0755 "$ROOT/tools/e11_mac_audit.py" "$ROOTFS/usr/local/sbin/e11-mac-audit"
 fi
 sudo cp "$ROOT/rootfs/setup-rootfs.sh" "$ROOTFS/tmp/setup-rootfs.sh"
 sudo chmod 0755 "$ROOTFS/tmp/setup-rootfs.sh"
