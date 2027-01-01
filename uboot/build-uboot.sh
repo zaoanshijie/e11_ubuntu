@@ -150,6 +150,24 @@ fi
 log "bootfix 已配置：真实 MAC 由 vendor storage 单次写入；DWC3 super-speed；可选 vsel-gpios 静默"
 # vendor Makefile 第 363 行无条件加 -Werror；旧代码在新 GCC 下会有告警，降级为警告继续编译
 export KCFLAGS="${KCFLAGS:--Wno-error}"
+# Lab only: use the two fixed E11 FIT offsets, never Android A/B selection in SPL.
+case "${E11_FIXED_SPL:-0}" in
+    0) ;;
+    1)
+        patch --batch --forward -p1 < "$ROOT/uboot/usbboot/linux-fit-io.patch" || die 'Cannot apply Linux FIT read fallback'
+        [[ $targets == 'usb0 mmc1 mmc0' && $E11_NETLOG == 0 ]] || die 'Fixed Linux profile requires USB default and no netlog'
+        patch --batch --forward --fuzz=0 -p1 < "$ROOT/tools/dev/once02-uboot.patch"
+        sed -i '/"if nvme dev 0; then "/, /"elif mmc dev 1 \&\& rkimgtest/{ /"elif mmc dev 1 \&\& rkimgtest/!d; s/"elif mmc/"if mmc/; }' include/configs/rockchip-common.h
+        cfg="configs/${UBOOT_DEFCONFIG}_defconfig"
+        for key in CMD_PXE CMD_NFS CMD_TFTPPUT CMD_TFTP_FLASH CMD_NVME NVME CMD_PCI; do
+            sed -i -E "/^(# )?CONFIG_${key}(=| )/d" "$cfg"
+            printf '\n# CONFIG_%s is not set\n' "$key" >> "$cfg"
+        done
+        sed -i -E '/^(# )?CONFIG_(SPL_AB|SYS_MMCSD_RAW_MODE_U_BOOT_USE_PARTITION)(=| )/d' "$cfg"
+        printf '\n%s\n%s\n' '# CONFIG_SPL_AB is not set' '# CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_PARTITION is not set' >> "$cfg"
+        ;;
+    *) die 'E11_FIXED_SPL must be 0 or 1' ;;
+esac
 log "编译 ${UBOOT_DEFCONFIG}（CROSS_COMPILE=${CROSS_COMPILE}，--spl-new）"
 if ! ./make.sh "$UBOOT_DEFCONFIG" "CROSS_COMPILE=${CROSS_COMPILE}" --spl-new >"$WORK/build.log" 2>&1; then
     echo "----- build.log 错误行 -----" >&2
@@ -207,7 +225,20 @@ ITS=""
 for f in fit/u-boot.its u-boot.its; do
     if [ -f "$f" ]; then ITS="$f"; break; fi
 done
-if [ -n "$ITS" ]; then
+if [[ ${E11_FIXED_SPL:-0} == 1 ]]; then
+    # Regenerate after vendor packaging: its default ITS omits BL32.
+    bl32="$WORK/rkbin/bin/rk35/rk3568_bl32_v2.11.bin"
+    [[ $(sha256sum "$bl32" | cut -d' ' -f1) == 6c92ef6a0e6b57ece96861b7fcfb4bc611d12adefecf8115ff45cc14a1bec527 ]] || die 'Unexpected BL32'
+    cmp "$bl32" tee.bin
+    sed 's/^#gen_bl32_node$/gen_bl32_node/' arch/arm/mach-rockchip/make_fit_atf.sh > arch/arm/mach-rockchip/e11_fit.sh
+    srctree=. CROSS_COMPILE="$CROSS_COMPILE" bash arch/arm/mach-rockchip/e11_fit.sh -t 0x08400000 > e11.its
+    ITB="$WORK/e11-linux.itb"
+    ./tools/mkimage -f e11.its -E "$ITB" > "$WORK/mkimage-its.log"
+    python3 "$ROOT/uboot/check-linux-fit.py" "$ITB" "$bl32"
+    # Do not export a zero-filled raw image over the device's vendor storage.
+    OUT="$OUT/linux-lab"
+    mkdir -p "$OUT"
+elif [ -n "$ITS" ]; then
     ITB="$WORK/u-boot-inline.itb"
     # mkimage 的 /incbin/ 路径相对 ITS 所在目录解析；复制到源码根（各 .bin 所在处）再生成
     cp "$ITS" ./u-boot.inline.its
@@ -236,6 +267,21 @@ fi
 # boot_merger 产出的 rk356x_spl_loader_*.bin 是升级工具格式，不是 eMMC 0x40 处的 RKNS idblock；
 # 直接用 U-Boot 自带的 mkimage -T rksd 生成 DDR + SPL 的 RKNS idblock（与成品 idbloader 同格式）
 [ -s spl/u-boot-spl.bin ] || die "缺少 spl/u-boot-spl.bin"
+if [ "${E11_FIXED_SPL:-0}" = 1 ]; then
+    for expected in '# CONFIG_SPL_AB is not set' '# CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_PARTITION is not set' \
+        CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_USE_SECTOR=y CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR=0x4000 \
+        CONFIG_SPL_FIT_IMAGE_KB=2048 CONFIG_SPL_FIT_IMAGE_MULTIPLE=2; do
+        grep -Fxq "$expected" .config || die "Fixed SPL config mismatch: $expected"
+    done
+    "${CROSS_COMPILE}nm" spl/u-boot-spl > "$WORK/fixed-spl.nm" || die 'Cannot inspect SPL'
+    if grep -Eq ' (spl_ab_|spl_get_current_slot|spl_write_ab_metadata|mmc_load_image_raw_partition)' "$WORK/fixed-spl.nm"; then
+        die 'Unexpected A/B or partition loader in fixed SPL'
+    fi
+    grep -aFq 'E11: primary FIT header I/O failed; trying backup' spl/u-boot-spl.bin || die 'FIT read fallback missing'
+    if grep -aFq 'LAB04' spl/u-boot-spl.bin; then die 'Test-only SPL rejected'; fi
+    grep -q ' spl_load_simple_fit$' "$WORK/fixed-spl.nm" || die 'Missing FIT loader'
+    grep -q ' spl_hang_reset$' "$WORK/fixed-spl.nm" || die 'Missing ROM reset handler'
+fi
 IDB="$WORK/idbloader.img"
 ./tools/mkimage -n rk3568 -T rksd \
     -d "$WORK/rkbin/bin/rk35/${DDR_BIN}:spl/u-boot-spl.bin" "$IDB" >/dev/null
@@ -245,6 +291,22 @@ magic="$(head -c 4 "$IDB" | od -An -tx1 | tr -d ' \n')"
 log "idbloader: $IDB ($(stat -c%s "$IDB") bytes)"
 log "u-boot.itb: $ITB ($(stat -c%s "$ITB") bytes)"
 
+if [[ ${E11_FIXED_SPL:-0} == 1 ]]; then
+    (( $(stat -c%s "$IDB") <= 524288 )) || die 'IDB slot overflow'
+    install -m644 "$IDB" "$OUT/idbloader.img"
+    install -m644 "$ITB" "$OUT/u-boot.itb"
+    # Match the full zero-padded primary slot read by the RC4 preflight.
+    slot_sha=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read().ljust(2**21, bytes(1))).hexdigest())' "$ITB")
+    sed -e "s/bfae7c0fda6dab4eb790ee9aa96f0d83afc5f22c95972e8f37491fed8a9d60d1/$slot_sha/" \
+        -e 's/RC4: /Linux lab: /;s/ONCE02/matching Linux lab/g' \
+        "$ROOT/tools/dev/e11-reboot-emmc" > "$OUT/e11-reboot-emmc"
+    grep -Fq "[[ \$fit == $slot_sha ]]" "$OUT/e11-reboot-emmc" || die 'Missing FIT binding'
+    bash -n "$OUT/e11-reboot-emmc"
+    chmod 755 "$OUT/e11-reboot-emmc"
+    (cd "$OUT" && sha256sum idbloader.img u-boot.itb e11-reboot-emmc > SHA256SUMS)
+    log "Experimental components only: $OUT (requires BL32-safe boot scripts)"
+    exit 0
+fi
 python3 "$ROOT/uboot/pack_uboot.py" \
     --idb "$IDB" \
     --itb "$ITB" \

@@ -1,0 +1,29 @@
+--- a/common/spl/spl_mmc.c
++++ b/common/spl/spl_mmc.c
+@@ -67,9 +67,15 @@
+ 	/* read image header to find the image size & load address */
+ 	count = blk_dread(mmc_get_blk_desc(mmc), sector, 1, header);
+ 	debug("hdr read sector %lx, count=%lu\n", sector, count);
+-	if (count == 0) {
++	if (count != 1) {
++#if defined(CONFIG_SPL_LOAD_FIT) && CONFIG_SPL_FIT_IMAGE_MULTIPLE > 1
++		/* Never parse a stale header. Let the FIT loop read the next copy. */
++		memset(header, 0, sizeof(*header));
++		puts("E11: primary FIT header I/O failed; trying backup\n");
++#else
+ 		ret = -EIO;
+ 		goto end;
++#endif
+ 	}
+ 
+ #ifdef CONFIG_SPL_FIT_IMAGE_MULTIPLE
+@@ -93,7 +99,9 @@
+ 		ret = mmc_load_legacy(spl_image, mmc, sector, header);
+ 	}
+ 
++#if !defined(CONFIG_SPL_LOAD_FIT) || CONFIG_SPL_FIT_IMAGE_MULTIPLE <= 1
+ end:
++#endif
+ 	if (ret) {
+ #ifdef CONFIG_SPL_LIBCOMMON_SUPPORT
+ 		debug("mmc_load_image_raw_sector error: ret is %d\n", ret);
