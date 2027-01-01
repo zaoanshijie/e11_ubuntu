@@ -1,4 +1,16 @@
-# E11 系统 MAC 来源核对 · 诊断预览 2
+# E11 系统 MAC 来源核对 · 诊断预览 3
+
+## RC3：原厂 Android 的 GMAC1 取址路径
+
+原厂整盘 GPT 与导出 boot、dtbo、uboot 双槽逐字节比对通过。Android boot v2 的 A/B 内核分别是 4.19.232+ 的 20251021 和 20260304 构建。每槽相对 0x5932600、0x5ea5800 两份 DTB，四份完全相同。`fdtget` 确认型号 Rockchip RK3566pro W-2356 Board，只有 ethernet1 指向 /ethernet@fe010000，状态 okay，rgmii，tx/rx_delay=0x28/0x21，未写固定 MAC。两份 DTBO 都只修改 chosen 和 reboot_mode。与通用引导器 FDT 不同。
+
+原厂 ARM64 Image 两版分别核验，以下均为未压缩内核文件偏移，不是刷写地址：
+
+1. 0x77edb8 附近以 ethernet 调用 of_alias_get_id，负值归零；0x7800dc–0x7800ec 将编号传到 GMAC 私有字段 +12，0x7800b8 注册取址回调。
+2. rk_get_eth_addr（0x77fe00）先保留已有有效单播。否则检查索引 0/1，0x77fe84 起调用 rk_vendor_read(3, buffer, 12)，0x77fe94–0x77fecc 按 6 × 索引取六字节。索引 1 对应后六字节。失效路径可生成本地地址并尝试写回，Linux 工具不仿写。调用目标用内核导出表的相对地址核对。
+3. 这是原厂驱动选择第二组的直接静态证据，不等于 Android 已启动后的抓包：引导器注入有效地址、用户态改址都可能影响最终值。当前 Ubuntu 已实测使用第一组。保持现有默认，第二组可按 RC2 临时验证。两个不同原厂样本的无线记录均相对第二组为 -20000/+20000；不能推断其他批次或实际无线芯片地址。
+
+复核：`python3 -I tools/check_android_gmac.py E11_adb.img` 只检查已研究版本的 GPT 布局与内核、DTB、DTBO 指纹，不挂载分区，不读取设备身份、userdata 或执行固件。不适用于未知版本，不代表整盘完整性或可信启动验证。
 
 ## RC2：实机验证与系统修复
 
