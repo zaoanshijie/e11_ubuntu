@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """E11 manual pan panel. No arguments = simulated device."""
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
 import queue
@@ -13,6 +14,16 @@ from tkinter import messagebox, ttk
 cal = runpy.run_path(str(Path(__file__).resolve().parents[1] / "e11-pan-calibrate.py"))
 Scale = cal["Scale"]
 apply = cal["apply"]
+
+
+def fresh_state():
+    return dict(offset=0, low=0, high=0, left=0, right=0, remaining=384, stopped=0)
+
+
+def archive_result(path):
+    if path.is_file():
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        path.rename(path.with_name(f"{path.stem}-invalid-{stamp}{path.suffix}"))
 
 
 def report(s):
@@ -79,6 +90,7 @@ class Panel:
         button(f, "回中", lambda: self.command("center"))
         f = row("4   标完两端自动保存。关闭窗口不会回位")
         button(f, "复制标定结果", self.copy)
+        button(f, "清除标定", self.clear)
         self.stop = tk.Button(f, text="停止后续动作  Esc", bg="#aa2335", fg="white",
                               command=self.cancel)
         self.stop.pack(side="left", expand=True, fill="x", padx=3)
@@ -109,6 +121,20 @@ class Panel:
         self.goal = None
         self.note.set("已取消后续移动，核对位置后可重新操作。")
 
+    def clear(self):
+        if self.busy or self.state is None:
+            return
+        msg = ("确认镜头已停稳、两侧有余量，且需要从头标定？\n"
+               "将清除两个端点、参考角和位置计数，当前位置记为 0 格。\n"
+               "旧结果会归档。不会转动镜头，也不会自动回中。")
+        if not messagebox.askyesno("清除标定", msg, default="no"):
+            return
+        self.cancelled = False
+        self.goal = None
+        self.batch = 0
+        self.note.set("正在清除标定，请保持供电并等待状态确认。")
+        self.send("clear")
+
     def send(self, key):
         self.busy = True
         self.enable(False)
@@ -121,8 +147,8 @@ class Panel:
                     if not raw:
                         raise RuntimeError("连接关闭或设备拒绝指令。请检查串口、驱动及当前位置。")
                     state = json.loads(raw)
-                elif key == "status":
-                    state = dict(offset=0, low=0, high=0, left=0, right=0, remaining=384, stopped=0)
+                elif key in ("status", "clear"):
+                    state = fresh_state()
                 else:
                     state = resume_state(self.state) if key == "resume" else apply(self.state, key, False)
                 self.events.put(state)
@@ -156,7 +182,8 @@ class Panel:
                     return
                 if not state["left"] or state["offset"] - state["low"] < 64:
                     raise ValueError("未找到可继续的左端记录。")
-            expected = (resume_state(self.state) if key == "resume" else
+            expected = (fresh_state() if key == "clear" else
+                        resume_state(self.state) if key == "resume" else
                         apply(self.state, key, False) if key != "status" else state)
             if state["stopped"] or state != expected:
                 raise RuntimeError("设备已锁定或计数不一致。请检查机械位置。")
@@ -167,6 +194,12 @@ class Panel:
             else:
                 self.scale = Scale(state)
             self.show()
+            if key == "clear":
+                self.ref.delete(0, "end")
+                self.deg.delete(0, "end")
+                if self.host:
+                    archive_result(self.output)
+                self.note.set("已清除标定。0 格仅为当前起点，尚未确定中点。请重新标记两端。")
             if self.scale.full and self.host and key != "status":
                 tmp = self.output.with_suffix(".tmp")
                 tmp.write_text(report(self.scale) + "\n", encoding="utf-8-sig")
@@ -229,7 +262,7 @@ class Panel:
                 if span in (64, 128) and not messagebox.askyesno(
                         "核实实际位置", "该格数恰好与软件上限重合。请确认已实际到端，未因软件拒绝而误标。", default="no"):
                     return
-                if messagebox.askyesno("确认端点", f"当前位置是 {cmd} 方向最后可达位置，且没有丢步？本次标记不可修改。", default="no"):
+                if messagebox.askyesno("确认端点", f"当前位置是 {cmd} 方向最后可达位置，且没有丢步？误标后需清除并重新标定。", default="no"):
                     self.send(cmd)
                 return
             goal = self.scale.target(cmd)

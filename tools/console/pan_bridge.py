@@ -39,7 +39,7 @@ def request(port, guard, action, expected, *, upgrade=None):
     raise TimeoutError("No acknowledgement. Inspect position before continuing.")
 
 
-def resume(port, guard, expected):
+def resume(port, guard, expected, *, clear=False):
     """User-confirmed migration only. Refuse any mismatch, never issue motion."""
     import hashlib
     from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -49,7 +49,9 @@ def resume(port, guard, expected):
         raise RuntimeError("Read status first")
     state = dict(part.split("=") for part in expected.split())
     low = int(state["low"])
-    if (state["left"] != "1" or state["right"] != "1" or state["stopped"] != "0"
+    if state["stopped"] != "0":
+        raise RuntimeError("Cannot clear a latched stop")
+    if not clear and (state["left"] != "1" or state["right"] != "1"
             or not -64 <= low < 0 or int(state["offset"]) != low + 64
             or int(state["high"]) != low + 64):
         raise RuntimeError("Only an unchanged position at the former right cap can resume")
@@ -74,16 +76,18 @@ def resume(port, guard, expected):
 
     with HTTPServer((ip, 0), Handler) as server:
         url = f"http://{ip}:{server.server_port}{path}"
-        op = (f"test ! -e /sys/module/e11_pan/parameters/resume_left && "
+        precheck = ":" if clear else "test ! -e /sys/module/e11_pan/parameters/resume_left"
+        params = "" if clear else f" resume_left={low}"
+        op = (f"{precheck} && "
               f"d=$(mktemp -d /run/pan11.XXXXXX) && cd \"$d\" && "
               f"curl -fsS --max-time 8 {url} -o pan11.ko && "
               f"echo '{digest}  pan11.ko' | sha256sum -c - && "
               f"test \"$(cat /sys/bus/spi/devices/spi3.0/calibration_state)\" = \"{expected}\" && "
-              f"rmmod e11_pan && insmod ./pan11.ko allow_jog=1 calibration=1 resume_left={low} && "
+              f"rmmod e11_pan && insmod ./pan11.ko allow_jog=1 calibration=1{params} && "
               f"cd /sys/bus/spi/devices/spi3.0")
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            return request(port, guard, "resume", expected, upgrade=op)
+            return request(port, guard, "clear" if clear else "resume", expected, upgrade=op)
         finally:
             server.shutdown()
 
@@ -96,8 +100,8 @@ def main():
     with serial.Serial("/dev/ttyUSB0", 1500000, timeout=.25, exclusive=True) as port:
         expected = None
         for line in sys.stdin:
-            if line.strip() == "resume":
-                expected, values = resume(port, guard, expected)
+            if line.strip() in ("resume", "clear"):
+                expected, values = resume(port, guard, expected, clear=line.strip() == "clear")
             else:
                 expected, values = request(port, guard, line.strip(), expected)
             print(json.dumps(values), flush=True)

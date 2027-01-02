@@ -1,6 +1,7 @@
 """Offline window smoke test. No SSH, serial port or motor."""
 import runpy
 import time
+import tempfile
 import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
@@ -57,4 +58,24 @@ with patch.object(code["messagebox"], "askyesno", return_value=True), \
         wait()
     assert panel.scale.hi == 29 and panel.scale.target("center") == -4
     print(code["report"](panel.scale))
+    with patch.object(code["messagebox"], "askyesno", return_value=False):
+        panel.clear()
+        assert panel.scale.full and not panel.busy
+    panel.deg.insert(0, "80")
+    panel.clear()
+    wait()
+    assert panel.state == code["fresh_state"]()
+    assert not panel.ref.get() and not panel.deg.get() and not panel.scale.pitch
+    panel.command("R")
+    wait()
+    assert panel.scale.hi == 0 and panel.scale.lo is None
+    panel.clear()
+    wait()
+    assert panel.state == code["fresh_state"]()
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "result.txt"
+        path.write_text("old")
+        code["archive_result"](path)
+        assert not path.exists() and next(path.parent.glob("result-invalid-*.txt")).read_text() == "old"
+    print("PASS: cancel, clear both or one endpoint, re-mark, archive")
     panel.close()
