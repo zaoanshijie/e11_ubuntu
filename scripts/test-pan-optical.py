@@ -2,17 +2,20 @@
 import argparse
 import os
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 PAN = Path("/sys/bus/spi/devices/spi3.0")
 
 
-def capture(stream, count):
-    for _ in range(count):
+def capture(stream, count, seconds=0):
+    deadline = time.monotonic() + seconds
+    while count > 0 or time.monotonic() < deadline:
         raw = stream.read(1920 * 1080 * 2)
         if len(raw) != 1920 * 1080 * 2:
             raise RuntimeError("Short RG10 frame, check position before retrying")
+        count -= 1
     return memoryview(raw).cast("H")
 
 
@@ -34,7 +37,7 @@ def profiles(frame):
     return result
 
 
-def offset(a, b):
+def offset(a, b, *, detail=False):
     edges = [x for row in a for x in row[136:-136:3]]
     energy = sum(x*x for x in edges)
     scores = {}
@@ -44,7 +47,10 @@ def offset(a, b):
         norm = (energy * sum(x*x for x in other)) ** 0.5
         scores[dx] = sum(x*y for x, y in zip(edges, other)) / norm if norm else 0
     best = max(scores, key=lambda d: (scores[d], -abs(d)))
-    print(f"dx={best} px, correlation zero={scores[0]:.3f} best={scores[best]:.3f}")
+    if detail:
+        print(best, end=" ")
+    else:
+        print(f"dx={best} px, correlation zero={scores[0]:.3f} best={scores[best]:.3f}")
     return best, scores[best], scores[0]
 
 
@@ -61,25 +67,31 @@ def main():
     fmt = subprocess.check_output(["v4l2-ctl", "-d", video, "--get-fmt-video"], text=True)
     if "RG10" not in fmt or "1920/1080" not in fmt:
         raise SystemExit("Configure 1080p RG10 first")
-    cmd = ["timeout", "-k", "2", "20", "v4l2-ctl", "-d", video,
+    cmd = ["timeout", "-k", "2", "40", "v4l2-ctl", "-d", video,
            "--stream-mmap=4", "--stream-to=-"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
         try:
             with ThreadPoolExecutor(max_workers=1) as pool:
                 baseline = capture(proc.stdout, 12)
-                start = capture(proc.stdout, 12)
+                start = capture(proc.stdout, 12, seconds=2)
                 if not args.supervised:
                     offset(profiles(baseline), profiles(start))
                     return
                 middle = jog(pool, proc.stdout, "left4")
+                held = capture(proc.stdout, 12, seconds=3)
                 end = jog(pool, proc.stdout, "right4")
         finally:
             proc.terminate()
-    baseline, start, middle, end = map(profiles, (baseline, start, middle, end))
-    for label, a, b in [("static", baseline, start), ("left", start, middle), ("right", middle, end),
+    baseline, start, middle, held, end = map(profiles, (baseline, start, middle, held, end))
+    for label, a, b in [("static", baseline, start), ("left", start, middle),
+                        ("hold", middle, held), ("right", held, end),
                         ("return", start, end)]:
         print(label, end=" ")
         offset(a, b)
+        print("  strip dx (px):", end=" ")
+        for first, second in zip(a, b):
+            offset([first], [second], detail=True)
+        print()
 
 
 if __name__ == "__main__":
