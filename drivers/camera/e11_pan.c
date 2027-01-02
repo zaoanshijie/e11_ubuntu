@@ -5,10 +5,17 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/spi/spi.h>
+#include <linux/timer.h>
+
+static bool allow_jog;
+module_param(allow_jog, bool, 0400);
+MODULE_PARM_DESC(allow_jog, "Enable supervised four-step tests only");
 
 struct e11_pan {
 	struct gpio_desc *enable;
 	struct mutex lock;
+	struct timer_list cutoff;
+	atomic_t stopped;
 	u16 tx, rx;
 };
 
@@ -27,6 +34,87 @@ static int pan_read(struct spi_device *spi, u8 reg)
 	return ret ? ret : pan->rx & 0xff;
 }
 
+/* Independent of the SPI bus, including a stalled synchronous transfer. */
+static void pan_cut(struct e11_pan *pan)
+{
+	atomic_set(&pan->stopped, 1);
+	if (gpiod_set_value(pan->enable, 0))
+		pr_err_ratelimited("e11-pan: emergency disable failed\n");
+}
+
+static void pan_timeout(struct timer_list *timer)
+{
+	struct e11_pan *pan = timer_container_of(pan, timer, cutoff);
+
+	pan_cut(pan);
+}
+
+static ssize_t stop_store(struct device *dev, struct device_attribute *attr,
+			  const char *buf, size_t count)
+{
+	if (!sysfs_streq(buf, "stop"))
+		return -EINVAL;
+	pan_cut(dev_get_drvdata(dev));
+	return count;
+}
+static DEVICE_ATTR_WO(stop);
+
+static int pan_write(struct spi_device *spi, u8 reg, u8 val)
+{
+	struct e11_pan *pan = spi_get_drvdata(spi);
+
+	if (atomic_read(&pan->stopped))
+		return -ECANCELED;
+	pan->tx = ((reg | 0x80) << 8) | val;
+	return spi_write(spi, &pan->tx, sizeof(pan->tx));
+}
+
+static int pan_jog(struct spi_device *spi, bool left)
+{
+	struct e11_pan *pan = spi_get_drvdata(spi);
+	/* Signed 13-bit relative count. No continuous mode or homing. */
+	const u16 steps = left ? 4 : 8192 - 4;
+	const u8 setup[][2] = {
+		{2, 3}, {2, 0x8b}, {31, 2},
+	};
+	const u8 move[][2] = {
+		{31, 3}, {6, 6}, {0x16, 6}, {5, left ? 0x75 : 0x7a},
+		{2, 0x8b}, {4, 7}, {11, steps & 0xff}, {12, steps >> 8},
+		{10, 0}, {15, 0},
+	};
+	int ret, i, hi, lo;
+
+	for (i = 0; i < ARRAY_SIZE(setup); i++) {
+		ret = pan_write(spi, setup[i][0], setup[i][1]);
+		if (ret)
+			return ret;
+	}
+	if (pan_read(spi, 31) != 2)
+		return -EIO;
+	for (i = 0; i < ARRAY_SIZE(move); i++) {
+		ret = pan_write(spi, move[i][0], move[i][1]);
+		if (ret)
+			return ret;
+	}
+	if (pan_read(spi, 11) != (steps & 0xff) ||
+	    pan_read(spi, 12) != (steps >> 8))
+		return -EIO;
+	ret = pan_write(spi, 4, 0x87);
+	if (ret)
+		return ret;
+	msleep(650);
+	ret = pan_write(spi, 4, 7);
+	if (ret)
+		return ret;
+	hi = pan_read(spi, 9);
+	lo = pan_read(spi, 8);
+	if (hi < 0 || lo < 0 || atomic_read(&pan->stopped))
+		return -EIO;
+	dev_info(&spi->dev, "%s4 stopped, count=%02x %02x\n",
+		 left ? "left" : "right", hi, lo);
+	return 0;
+}
+
 /* Explicit one-shot check. Never power the motor during probe. */
 static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 			   const char *buf, size_t count)
@@ -35,16 +123,26 @@ static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 	struct e11_pan *pan = spi_get_drvdata(spi);
 	static const u8 regs[] = { 0, 1, 31 };
 	u8 sample[ARRAY_SIZE(regs)];
+	bool left = sysfs_streq(buf, "left4");
+	bool jog = left || sysfs_streq(buf, "right4");
 	int ret, off, i;
 
-	if (!sysfs_streq(buf, "read"))
+	if (jog && !allow_jog)
+		return -EPERM;
+	if (!jog && !sysfs_streq(buf, "read"))
 		return -EINVAL;
 	if (!mutex_trylock(&pan->lock))
 		return -EBUSY;
-	ret = gpiod_set_value_cansleep(pan->enable, 1);
+	atomic_set(&pan->stopped, 0);
+	mod_timer(&pan->cutoff, jiffies + msecs_to_jiffies(1000));
+	ret = gpiod_set_value(pan->enable, 1);
 	if (ret)
 		goto out;
+	if (atomic_read(&pan->stopped))
+		goto out;
 	msleep(100);
+	if (atomic_read(&pan->stopped))
+		goto out;
 	for (i = 0; i < ARRAY_SIZE(regs); i++) {
 		ret = pan_read(spi, regs[i]);
 		if (ret < 0)
@@ -53,9 +151,14 @@ static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 	}
 	dev_info(dev, "registers 00/01/1f: %02x %02x %02x\n",
 		 sample[0], sample[1], sample[2]);
-	ret = 0;
+	ret = sample[0] == 0x81 && sample[1] == 0x50 ? 0 : -ENODEV;
+	if (!ret && jog)
+		ret = pan_jog(spi, left);
 out:
 	off = gpiod_set_value_cansleep(pan->enable, 0);
+	timer_delete_sync(&pan->cutoff);
+	if (!ret && atomic_read(&pan->stopped))
+		ret = -ECANCELED;
 	if (off)
 		dev_err(dev, "failed to disable motor supply: %d\n", off);
 	mutex_unlock(&pan->lock);
@@ -67,6 +170,7 @@ static DEVICE_ATTR_WO(check);
 
 static struct attribute *pan_attrs[] = {
 	&dev_attr_check.attr,
+	&dev_attr_stop.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(pan);
@@ -88,6 +192,9 @@ static int pan_probe(struct spi_device *spi)
 	pan->enable = devm_gpiod_get(&spi->dev, "enable", GPIOD_OUT_LOW);
 	if (IS_ERR(pan->enable))
 		return PTR_ERR(pan->enable);
+	if (gpiod_cansleep(pan->enable))
+		return -EOPNOTSUPP;
+	timer_setup(&pan->cutoff, pan_timeout, 0);
 	mutex_init(&pan->lock);
 	spi_set_drvdata(spi, pan);
 	return 0;
