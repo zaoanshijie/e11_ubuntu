@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+// Enumeration only. No spidev binding, power-on or motion at boot.
+&spi3 {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    pinctrl-0 = <&spi3m0_cs0 &spi3m0_pins>;
+    status = "okay";
+
+    motor@0 {
+        compatible = "tmi,tmi8150b";
+        reg = <0>;
+        spi-max-frequency = <1000000>;
+        enable-gpios = <&gpio3 26 0>;
+    };
+};

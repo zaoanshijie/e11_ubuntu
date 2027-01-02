@@ -6,6 +6,8 @@ Innostor 测试盘在 xHCI 下以 480 Mbit/s 枚举，根为 sda2。两次直读
 
 在上述布局以 root 运行 `bash scripts/test-usb-boot-lab.sh`。脚本要求 sda1 未挂载，使用直接读取并检查每轮摘要和错误计数。另查 `lsusb -t` 和内核日志。
 
+摄像头实验 DTB 热启动后，ioerr_cnt 又为 1。启动阶段 fe8a0000、fe8b0000 和 fe830000 仍报 Runtime PM usage count underflow，见[历史日志](../11-v0.1.4日志分析与修正.md)。未证实它与 SCSI 计数有关，尚不能确认 USB 电源管理正常。
+
 **问题与资料**：仅修改 boot_targets 不能保证 U 盘可见。参见 [PHY 补丁](../../uboot/usbboot/e11-phy.patch)、[USB 供电和扫描](../../uboot/usbboot/usbboot.patch) 与提交 be5a8b4。按 E11 USB-A 走 combo PHY1，并限制端口复位轮询，避免坏盘无限等待。
 
 **结果**：与 0f76aec 的密实 Image、独立根 UUID 配套，旧机插盘可到 USB 根。USB-A 读取成功不代表 Type-C 主机或下载模式已验。
