@@ -2,10 +2,17 @@
 
 ## USB 3.0 按介质复核
 
-- 原 Fanxiang F302 在同一旧机三轮冷启动中均出现 `usb 6-1: new SuperSpeed USB device`，随后 usb-storage 6-1、F302、sda2 根挂载成功。已验证 SuperSpeed 启动，未测该盘持续吞吐。
+- 原 Fanxiang F302 在同一旧机三轮冷启动中均出现 `usb 6-1: new SuperSpeed USB device`，随后 usb-storage 6-1、F302、sda2 根挂载成功。再次换回 F302 上电，lsusb -t 存储设备行和 6-1/speed 均为 5000。以下只读测试在原 F302 系统完成，未更换其内核或设备树。
 - Innostor 直插蓝色 USB-A，设备能力描述符包含 5 Gbps。三轮冷启动均为 usb 5-1 High Speed。后续单次启动中 U-Boot usb tree 已显示 480 Mb/s，Linux 同样为 480，xHCI SuperSpeed 端口为 RxDetect。构建机此前也记录 High Speed，其物理端口能力未核实。
 - 在 RAM 中给 fd000000 增加旧项目的 dis_enblslpm、dis-u2-freeclk-exists、dis-del-phy-power-chg、dis-tx-ipgap-linecheck 和 dis_rxdet_inp3 五项 DWC3 quirk，确认 Linux 生效后仍为 480。未加入默认 DTB。尚未定位介质、接触或特定组合兼容性。
 - `REQUIRE_USB3=1 bash scripts/test-usb-boot-lab.sh` 要求实际存储设备的速率至少 5000 Mbit/s，否则退出 2。默认同时支持 USB 2.0。read_hash_MBps 为读盘和 SHA256 管道的端到端十进制 MB/s，受 CPU 影响。
+
+| 介质 | 协商 Mbit/s | 直接读取 MB/s | 直接读取并校验 MB/s |
+| --- | ---: | --- | --- |
+| F302 | 5000 | 192、166、209 | 93.0、92.2、91.4 |
+| Innostor | 480 | 28.0、27.4 | 27.7、27.8、27.4 |
+
+F302 每轮读取未挂载的 380 MiB sda1，直接读取使用 `dd if=/dev/sda1 of=/dev/null bs=1M iflag=direct`。Innostor 的纯读取样本为前 128 MiB，两盘校验均读完整启动分区。每盘三轮摘要各自一致，SCSI ioerr_cnt 各自保持 1，F302 根分区 ext4 错误数为 0，未见掉盘或重置。Innostor 的严格速率检测按预期退出 2。未测试写速、长时间负载或 Type-C。
 
 ## 旧机 USB-A 复核
 
