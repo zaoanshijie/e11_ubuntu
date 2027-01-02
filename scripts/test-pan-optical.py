@@ -68,9 +68,43 @@ def stable(a, b):
     return abs(dx) <= 6 and zero >= .85 and sum(abs(x) <= 8 for x in bands) >= 5
 
 
+def classify(direction, result, bands):
+    # Empirical for the current 1080p mode and four-unit jog only.
+    dx, best, zero = result
+    if best < .80 or sum(abs(x - dx) <= 16 for x in bands) < 5:
+        return "uncertain"
+    if abs(dx) <= 8 and zero >= .85:
+        return "no-motion"
+    signed = dx if direction == "right4" else -dx
+    if signed < -8:
+        return "opposite"
+    if not 56 <= signed <= 116 or best - zero < .04:
+        return "uncertain"
+    return "moved"
+
+
+def observed_jog(pool, stream, direction):
+    before = profiles(capture(stream, 8))
+    try:
+        after = profiles(jog(pool, stream, direction))
+        verdict = classify(direction, *measure(direction, before, after))
+        print("motion:", verdict, flush=True)
+        if verdict != "moved":
+            raise SystemExit("Motion unconfirmed, inspect position. No automatic retry.")
+        held = profiles(capture(stream, 12, seconds=3))
+        if classify(direction, *measure("hold", after, held)) != "no-motion":
+            raise SystemExit("Unstable after jog, inspect position.")
+        return held
+    except BaseException:
+        (PAN / "stop").write_text("stop")
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--static-check", action="store_true",
+                      help="Test the no-motion detector without touching the motor")
     mode.add_argument("--supervised", action="store_true",
                       help="Move four steps each way with an observer present")
     mode.add_argument("--supervised-once", choices=("left4", "right4"),
@@ -91,25 +125,25 @@ def main():
             with ThreadPoolExecutor(max_workers=1) as pool:
                 baseline = capture(proc.stdout, 12)
                 start = capture(proc.stdout, 12, seconds=2)
+                if args.static_check:
+                    verdict = classify("right4", *measure("static", profiles(baseline), profiles(start)))
+                    print("static:", verdict)
+                    if verdict != "no-motion":
+                        raise SystemExit("Static check inconclusive")
+                    return
                 if not args.supervised and not args.supervised_once:
                     offset(profiles(baseline), profiles(start))
                     return
                 if not stable(baseline, start):
                     raise SystemExit("Unstable baseline, no jog issued")
-                capture(proc.stdout, 8)  # drain frames queued during analysis
-                middle = jog(pool, proc.stdout, args.supervised_once or "left4")
-                held = capture(proc.stdout, 12, seconds=3)
+                if not (PAN / "status").read_text().startswith("idle enabled=1 stopped=0 "):
+                    raise SystemExit("Requires an enabled driver with latched stop support")
+                observed_jog(pool, proc.stdout, args.supervised_once or "left4")
                 if args.supervised:
-                    end = jog(pool, proc.stdout, "right4")
+                    end = observed_jog(pool, proc.stdout, "right4")
+                    measure("return", profiles(start), end)
         finally:
             proc.terminate()
-    start, middle, held = map(profiles, (start, middle, held))
-    measure(args.supervised_once or "left4", start, middle)
-    measure("hold", middle, held)
-    if args.supervised:
-        end = profiles(end)
-        measure("right4", held, end)
-        measure("return", start, end)
 
 
 if __name__ == "__main__":
