@@ -7,7 +7,7 @@ from pathlib import Path
 
 source = (Path(__file__).resolve().parents[1] / "drivers/camera/e11_pan.c").read_text()
 handler = source[source.index("static ssize_t check_store("):source.index("static DEVICE_ATTR_WO(check)")]
-limit = next(line for line in source.splitlines() if line.startswith("#define PAN_MAX_JOGS "))
+limit = "\n".join(line for line in source.splitlines() if line.startswith("#define PAN_"))
 mock = r"""
 #include <assert.h>
 #include <errno.h>
@@ -19,7 +19,9 @@ typedef unsigned char u8;
 struct device {};
 struct device_attribute {};
 struct spi_device {};
-struct e11_pan { int stopped, offset; unsigned used; unsigned long next_jog; };
+struct e11_pan { int stopped, offset, low, high; bool marked_left, marked_right;
+                 unsigned used; unsigned long next_jog; };
+static bool calibration;
 static struct e11_pan state;
 static unsigned left_limit, right_limit, power, moves;
 static unsigned long jiffies;
@@ -49,6 +51,10 @@ static int pan_jog(struct spi_device *s, bool left) { moves++; return fail; }
 tests = r"""
 static int send(bool left) {
     return check_store(NULL, NULL, left ? "left4" : "right4", 1);
+}
+static int cal(const char *cmd) {
+    jiffies += 1000;
+    return check_store(NULL, NULL, cmd, 1);
 }
 int main(void) {
     unsigned checks=0;
@@ -80,6 +86,33 @@ int main(void) {
     assert(send(false)==-EIO);
     assert(state.stopped && state.used==1 && state.offset==-1);
     assert(send(false)==-ECANCELED);
+    calibration=true;
+    fail=0;
+    for (int first=0; first<2; first++) {
+        state=(struct e11_pan){0};
+        const char *start=first ? "mark-right" : "mark-left";
+        const char *end=first ? "mark-left" : "mark-right";
+        const char *go=first ? "cal-left4" : "cal-right4";
+        const char *back=first ? "cal-right4" : "cal-left4";
+        power=0;
+        assert(cal("right4")==-EINVAL);
+        assert(cal(start)==1 && cal(start)==-ERANGE);
+        assert(cal(back)==-ERANGE && cal(end)==-ERANGE && power==0);
+        for(int i=0; i<40; i++) assert(cal(go)==1);
+        assert(cal(back)==-ERANGE && cal(end)==1);
+        assert(cal(go)==-ERANGE);
+        for(int i=0; i<39; i++) assert(cal(back)==1);
+        assert(cal(back)==-ERANGE && power==79);
+        for(int i=0; i<38; i++) assert(cal(go)==1);
+        assert(cal(go)==-ERANGE && power==117);
+        state.used=PAN_CAL_BUDGET;
+        assert(cal(back)==-ERANGE && power==117);
+    }
+    state=(struct e11_pan){0};
+    assert(cal("mark-left")==1);
+    for(int i=0; i<64; i++) assert(cal("cal-right4")==1);
+    assert(cal("cal-right4")==-ERANGE);
+    puts("PASS: both endpoint orders, margin, span and session cap");
     printf("PASS: %u decisions, cooldown, I/O failure and latch\n", checks);
 }
 """

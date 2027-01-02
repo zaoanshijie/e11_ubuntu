@@ -12,6 +12,11 @@ module_param(allow_jog, bool, 0400);
 MODULE_PARM_DESC(allow_jog, "Enable supervised four-step tests only");
 
 #define PAN_MAX_JOGS 5
+#define PAN_CAL_SPAN 64
+#define PAN_CAL_BUDGET 192
+static bool calibration;
+module_param(calibration, bool, 0400);
+MODULE_PARM_DESC(calibration, "Exclusive manual endpoint calibration, requires allow_jog");
 static unsigned int left_limit, right_limit;
 module_param(left_limit, uint, 0400);
 module_param(right_limit, uint, 0400);
@@ -25,6 +30,8 @@ struct e11_pan {
 	struct timer_list cutoff;
 	atomic_t stopped;
 	int offset;
+	int low, high;
+	bool marked_left, marked_right;
 	unsigned int used;
 	unsigned long next_jog;
 	u16 tx, rx;
@@ -84,12 +91,30 @@ static ssize_t status_show(struct device *dev, struct device_attribute *attr,
 	if (!mutex_trylock(&pan->lock))
 		return sysfs_emit(buf, "busy stopped=%d\n", atomic_read(&pan->stopped));
 	len = sysfs_emit(buf, "idle enabled=%d stopped=%d offset=%d left=%u right=%u remaining=%u\n",
-			 allow_jog, atomic_read(&pan->stopped), pan->offset,
-			 left_limit, right_limit, PAN_MAX_JOGS - pan->used);
+			 allow_jog && !calibration, atomic_read(&pan->stopped), pan->offset,
+			 left_limit, right_limit, calibration ? 0 : PAN_MAX_JOGS - pan->used);
 	mutex_unlock(&pan->lock);
 	return len;
 }
 static DEVICE_ATTR_RO(status);
+
+static ssize_t calibration_state_show(struct device *dev, struct device_attribute *attr,
+				      char *buf)
+{
+	struct e11_pan *pan = dev_get_drvdata(dev);
+	ssize_t len;
+
+	if (!calibration)
+		return -EPERM;
+	if (!mutex_trylock(&pan->lock))
+		return -EBUSY;
+	len = sysfs_emit(buf, "offset=%d left=%d right=%d low=%d high=%d remaining=%u stopped=%d\n",
+			 pan->offset, pan->marked_left, pan->marked_right, pan->low, pan->high,
+			 PAN_CAL_BUDGET - pan->used, atomic_read(&pan->stopped));
+	mutex_unlock(&pan->lock);
+	return len;
+}
+static DEVICE_ATTR_RO(calibration_state);
 
 static int pan_write(struct spi_device *spi, u8 reg, u8 val)
 {
@@ -155,14 +180,16 @@ static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 	struct e11_pan *pan = spi_get_drvdata(spi);
 	static const u8 regs[] = { 0, 1, 31 };
 	u8 sample[ARRAY_SIZE(regs)];
-	bool left = sysfs_streq(buf, "left4");
-	bool jog = left || sysfs_streq(buf, "right4");
+	bool left = sysfs_streq(buf, calibration ? "cal-left4" : "left4");
+	bool jog = left || sysfs_streq(buf, calibration ? "cal-right4" : "right4");
+	bool mark_left = calibration && sysfs_streq(buf, "mark-left");
+	bool mark_right = calibration && sysfs_streq(buf, "mark-right");
 	unsigned long flags;
 	int ret, off, i;
 
 	if (jog && !allow_jog)
 		return -EPERM;
-	if (!jog && !sysfs_streq(buf, "read"))
+	if (!jog && !mark_left && !mark_right && !sysfs_streq(buf, "read"))
 		return -EINVAL;
 	if (!mutex_trylock(&pan->lock))
 		return -EBUSY;
@@ -170,11 +197,41 @@ static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 		ret = -ECANCELED;
 		goto unlock;
 	}
+	if (mark_left || mark_right) {
+		int span = mark_left ? pan->high - pan->offset : pan->offset - pan->low;
+
+		ret = -ERANGE;
+		if ((mark_left && pan->marked_left) || (mark_right && pan->marked_right))
+			goto unlock;
+		if ((pan->marked_left || pan->marked_right) &&
+		    (span < 4 || span > PAN_CAL_SPAN))
+			goto unlock;
+		if (mark_left) {
+			pan->low = pan->offset;
+			pan->marked_left = true;
+		} else {
+			pan->high = pan->offset;
+			pan->marked_right = true;
+		}
+		ret = 0;
+		goto unlock;
+	}
 	if (jog) {
 		int target = pan->offset + (left ? -1 : 1);
 
-		if (target < -(int)left_limit || target > (int)right_limit ||
-		    pan->used >= PAN_MAX_JOGS) {
+		if (calibration) {
+			/* Before the second mark, only traverse away from the first. */
+			ret = -ERANGE;
+			if (pan->used >= PAN_CAL_BUDGET ||
+			    target < -PAN_CAL_SPAN || target > PAN_CAL_SPAN ||
+			    (pan->marked_left &&
+			     (target <= pan->low || target - pan->low > PAN_CAL_SPAN)) ||
+			    (pan->marked_right &&
+			     (target >= pan->high || pan->high - target > PAN_CAL_SPAN)) ||
+			    (pan->marked_left != pan->marked_right && left == pan->marked_left))
+				goto unlock;
+		} else if (target < -(int)left_limit || target > (int)right_limit ||
+			   pan->used >= PAN_MAX_JOGS) {
 			ret = -ERANGE;
 			goto unlock;
 		}
@@ -239,6 +296,7 @@ static struct attribute *pan_attrs[] = {
 	&dev_attr_check.attr,
 	&dev_attr_stop.attr,
 	&dev_attr_status.attr,
+	&dev_attr_calibration_state.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(pan);
@@ -249,6 +307,7 @@ static int pan_probe(struct spi_device *spi)
 	int ret;
 
 	if (spi->mode || spi->max_speed_hz > 1000000 ||
+	    (calibration && (!allow_jog || left_limit || right_limit)) ||
 	    left_limit > PAN_MAX_JOGS || right_limit > PAN_MAX_JOGS)
 		return -EINVAL;
 	spi->bits_per_word = 16;
