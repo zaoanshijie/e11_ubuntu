@@ -10,6 +10,7 @@ mkdir -p .work
 d=$(mktemp -d "$PWD/.work/camera.XXXXXXXX")
 cp "$regs" "$d/regs.h"
 cp drivers/camera/e11gc.c "$d/"
+cp drivers/camera/e11_pan.c "$d/"
 cp "$k/drivers/phy/rockchip/$phy.c" "$d/"
 cd "$d"
 sha256sum -c <<EOF
@@ -30,7 +31,7 @@ s=s[:s.index('static void rockchip_inno_csidphy_remove')] + s[s.index('static st
 s=s.replace('\t.remove = rockchip_inno_csidphy_remove,\n','')
 p.write_text(s)
 PY
-printf 'obj-m := %s.o e11gc.o\n' "$phy" > Makefile
+printf 'obj-m := %s.o e11gc.o e11_pan.o\n' "$phy" > Makefile
 make -s -C "$k" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE-aarch64-linux-gnu-}" M="$d" modules
 printf '%s\n' "$d"
 sha256sum *.ko
