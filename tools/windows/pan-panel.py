@@ -82,6 +82,8 @@ class Panel:
         self.ref = ttk.Entry(f, width=8)
         self.ref.pack(side="left")
         button(f, "设为参考角度（°）", self.reference)
+        if host:
+            button(f, "复用已确认跨度", self.reuse_span)
         f = row("3   按角度移动    L = 0°    中点 = 90°    R = 180°")
         self.deg = ttk.Entry(f, width=8)
         self.deg.pack(side="left")
@@ -233,6 +235,29 @@ class Panel:
         self.enable(True)
         if self.cancelled:
             self.note.set("已停止后续动作，请检查实际位置。")
+
+    def reuse_span(self):
+        try:
+            path = self.output.with_name("e11-pan-span.json")
+            profile = json.loads(path.read_text(encoding="utf-8-sig"))
+            if not isinstance(profile, dict) or type(profile.get("span")) is not int:
+                raise ValueError("行程文件格式错误")
+            span = profile["span"]
+            if (not 4 <= span <= 128 or profile.get("jog_units") != 4
+                    or profile.get("nominal_degrees") != 180 or profile.get("version") != 1):
+                raise ValueError("行程文件与当前控制模式不匹配")
+            s = self.scale
+            if s.full or (s.lo is None and s.hi is None):
+                raise ValueError("仅在重新标记一端后使用。双端已标定时自动使用本次跨度。")
+            if s.pos not in (s.lo, s.hi):
+                raise ValueError("仅在刚标记的端点处复用跨度。")
+            if messagebox.askyesno("复用已确认跨度",
+                                   f"确认是同一台设备且当前端点已核实？将按 {span} 格估算 180°，不转动镜头。",
+                                   default="no"):
+                s.pitch = 180 / span
+                self.show()
+        except (OSError, ValueError) as exc:
+            messagebox.showwarning("复用跨度", str(exc))
 
     def reference(self):
         try:

@@ -48,3 +48,12 @@ for first, last, sign in (("L", "R", 1), ("R", "L", -1)):
     state["remaining"] = 0
     reject(Scale(state).target, "center")
 print("PASS: both anchors, provisional angle, margin, center and budget")
+
+for pos in range(-10, 62):
+    s = Scale(dict(offset=pos, left=1, right=1, low=-10, high=61, remaining=192))
+    assert s.target("center") == s.target("go 90") == 26
+    for goal in range(-9, 61):
+        assert s.target(f"go {s.angle(goal)}") == goal
+    reject(s.target, "go 0")
+    reject(s.target, "go 180")
+print("PASS: 71-jog calibration, stable midpoint and all 5040 interior targets")

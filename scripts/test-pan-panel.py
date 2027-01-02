@@ -69,6 +69,13 @@ with patch.object(code["messagebox"], "askyesno", return_value=True), \
     panel.command("R")
     wait()
     assert panel.scale.hi == 0 and panel.scale.lo is None
+    with tempfile.TemporaryDirectory() as folder:
+        panel.output = Path(folder) / "result.txt"
+        (Path(folder) / "e11-pan-span.json").write_text(
+            '{"version":1,"span":71,"jog_units":4,"nominal_degrees":180}')
+        panel.reuse_span()
+        assert panel.scale.pitch == 180 / 71 and panel.scale.pos == 0
+        assert panel.scale.target("center") == -36
     panel.clear()
     wait()
     assert panel.state == code["fresh_state"]()

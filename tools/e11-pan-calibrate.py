@@ -58,7 +58,12 @@ class Scale:
                 raise ValueError("未知命令，输入 ? 查看帮助。")
             if not 0 <= degrees <= 180:
                 raise ValueError("超出 0° 至 180°。")
-            goal = round(self.pos + (degrees - current) / self.pitch)
+            if self.full:
+                goal = self.lo + round(degrees * (self.hi - self.lo) / 180)
+            elif self.lo is not None:
+                goal = self.lo + round(degrees / self.pitch)
+            else:
+                goal = self.hi - round((180 - degrees) / self.pitch)
             if self.full and not self.lo < goal < self.hi:
                 raise ValueError("目标在端点保护区，请选择向内至少一格的位置。")
             if not self.full:
