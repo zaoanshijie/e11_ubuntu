@@ -11,11 +11,22 @@ static bool allow_jog;
 module_param(allow_jog, bool, 0400);
 MODULE_PARM_DESC(allow_jog, "Enable supervised four-step tests only");
 
+#define PAN_MAX_JOGS 5
+static unsigned int left_limit, right_limit;
+module_param(left_limit, uint, 0400);
+module_param(right_limit, uint, 0400);
+MODULE_PARM_DESC(left_limit, "Allowed left jogs from observed start (0..5)");
+MODULE_PARM_DESC(right_limit, "Allowed right jogs from observed start (0..5)");
+
 struct e11_pan {
 	struct gpio_desc *enable;
 	struct mutex lock;
+	spinlock_t gate;
 	struct timer_list cutoff;
 	atomic_t stopped;
+	int offset;
+	unsigned int used;
+	unsigned long next_jog;
 	u16 tx, rx;
 };
 
@@ -37,9 +48,13 @@ static int pan_read(struct spi_device *spi, u8 reg)
 /* Independent of the SPI bus, including a stalled synchronous transfer. */
 static void pan_cut(struct e11_pan *pan)
 {
+	unsigned long flags;
+
+	spin_lock_irqsave(&pan->gate, flags);
 	atomic_set(&pan->stopped, 1);
 	if (gpiod_set_value(pan->enable, 0))
 		pr_err_ratelimited("e11-pan: emergency disable failed\n");
+	spin_unlock_irqrestore(&pan->gate, flags);
 }
 
 static void pan_timeout(struct timer_list *timer)
@@ -58,6 +73,23 @@ static ssize_t stop_store(struct device *dev, struct device_attribute *attr,
 	return count;
 }
 static DEVICE_ATTR_WO(stop);
+
+/* Command accounting only. There is no mechanical position sensor. */
+static ssize_t status_show(struct device *dev, struct device_attribute *attr,
+			   char *buf)
+{
+	struct e11_pan *pan = dev_get_drvdata(dev);
+	ssize_t len;
+
+	if (!mutex_trylock(&pan->lock))
+		return sysfs_emit(buf, "busy stopped=%d\n", atomic_read(&pan->stopped));
+	len = sysfs_emit(buf, "idle enabled=%d stopped=%d offset=%d left=%u right=%u remaining=%u\n",
+			 allow_jog, atomic_read(&pan->stopped), pan->offset,
+			 left_limit, right_limit, PAN_MAX_JOGS - pan->used);
+	mutex_unlock(&pan->lock);
+	return len;
+}
+static DEVICE_ATTR_RO(status);
 
 static int pan_write(struct spi_device *spi, u8 reg, u8 val)
 {
@@ -125,6 +157,7 @@ static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 	u8 sample[ARRAY_SIZE(regs)];
 	bool left = sysfs_streq(buf, "left4");
 	bool jog = left || sysfs_streq(buf, "right4");
+	unsigned long flags;
 	int ret, off, i;
 
 	if (jog && !allow_jog)
@@ -133,9 +166,32 @@ static ssize_t check_store(struct device *dev, struct device_attribute *attr,
 		return -EINVAL;
 	if (!mutex_trylock(&pan->lock))
 		return -EBUSY;
-	atomic_set(&pan->stopped, 0);
+	if (atomic_read(&pan->stopped)) {
+		ret = -ECANCELED;
+		goto unlock;
+	}
+	if (jog) {
+		int target = pan->offset + (left ? -1 : 1);
+
+		if (target < -(int)left_limit || target > (int)right_limit ||
+		    pan->used >= PAN_MAX_JOGS) {
+			ret = -ERANGE;
+			goto unlock;
+		}
+		if (pan->used && time_before(jiffies, pan->next_jog)) {
+			ret = -EAGAIN;
+			goto unlock;
+		}
+	}
+	spin_lock_irqsave(&pan->gate, flags);
+	if (atomic_read(&pan->stopped)) {
+		spin_unlock_irqrestore(&pan->gate, flags);
+		ret = -ECANCELED;
+		goto unlock;
+	}
 	mod_timer(&pan->cutoff, jiffies + msecs_to_jiffies(1000));
 	ret = gpiod_set_value(pan->enable, 1);
+	spin_unlock_irqrestore(&pan->gate, flags);
 	if (ret)
 		goto out;
 	if (atomic_read(&pan->stopped))
@@ -161,9 +217,20 @@ out:
 		ret = -ECANCELED;
 	if (off)
 		dev_err(dev, "failed to disable motor supply: %d\n", off);
+	if (off || ret) {
+		/* The move may have partially completed. Never retry implicitly. */
+		pan_cut(pan);
+		if (off)
+			ret = off;
+	} else if (jog) {
+		pan->offset += left ? -1 : 1;
+		pan->used++;
+		pan->next_jog = jiffies + msecs_to_jiffies(200);
+	}
+unlock:
 	mutex_unlock(&pan->lock);
-	if (off || ret)
-		return off ? off : ret;
+	if (ret)
+		return ret;
 	return count;
 }
 static DEVICE_ATTR_WO(check);
@@ -171,6 +238,7 @@ static DEVICE_ATTR_WO(check);
 static struct attribute *pan_attrs[] = {
 	&dev_attr_check.attr,
 	&dev_attr_stop.attr,
+	&dev_attr_status.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(pan);
@@ -180,7 +248,8 @@ static int pan_probe(struct spi_device *spi)
 	struct e11_pan *pan;
 	int ret;
 
-	if (spi->mode || spi->max_speed_hz > 1000000)
+	if (spi->mode || spi->max_speed_hz > 1000000 ||
+	    left_limit > PAN_MAX_JOGS || right_limit > PAN_MAX_JOGS)
 		return -EINVAL;
 	spi->bits_per_word = 16;
 	ret = spi_setup(spi);
@@ -196,6 +265,7 @@ static int pan_probe(struct spi_device *spi)
 		return -EOPNOTSUPP;
 	timer_setup(&pan->cutoff, pan_timeout, 0);
 	mutex_init(&pan->lock);
+	spin_lock_init(&pan->gate);
 	spi_set_drvdata(spi, pan);
 	return 0;
 }
