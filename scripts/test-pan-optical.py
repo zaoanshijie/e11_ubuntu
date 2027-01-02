@@ -24,18 +24,26 @@ def jog(pool, stream, direction):
     return capture(stream, 14)
 
 
+def profiles(frame):
+    # Pool green samples in six horizontal strips to suppress sensor noise.
+    result = []
+    for y in range(60, 960, 150):
+        base = y * 1920 + 1
+        cols = [sum(frame[i:i+120*1920:4*1920]) for i in range(base, base+1920, 2)]
+        result.append([cols[i+12] - cols[i-12] for i in range(12, len(cols)-12)])
+    return result
+
+
 def offset(a, b):
-    # Use same-colour sites and broad edges to reduce shot noise.
-    sites = [y * 1920 + x for y in range(160, 920, 20)
-             for x in range(321, 1599, 20)]
-    edges = [a[i+48] - a[i-48] for i in sites]
+    edges = [x for row in a for x in row[136:-136:3]]
     energy = sum(x*x for x in edges)
     scores = {}
     for dx in range(-256, 257, 2):
-        other = [b[i+dx+48] - b[i+dx-48] for i in sites]
+        start = 136 + dx // 2
+        other = [x for row in b for x in row[start:start+len(row)-272:3]]
         norm = (energy * sum(x*x for x in other)) ** 0.5
         scores[dx] = sum(x*y for x, y in zip(edges, other)) / norm if norm else 0
-    best = max(scores, key=scores.get)
+    best = max(scores, key=lambda d: (scores[d], -abs(d)))
     print(f"dx={best} px, correlation zero={scores[0]:.3f} best={scores[best]:.3f}")
     return best, scores[best], scores[0]
 
@@ -61,12 +69,13 @@ def main():
                 baseline = capture(proc.stdout, 12)
                 start = capture(proc.stdout, 12)
                 if not args.supervised:
-                    offset(baseline, start)
+                    offset(profiles(baseline), profiles(start))
                     return
                 middle = jog(pool, proc.stdout, "left4")
                 end = jog(pool, proc.stdout, "right4")
         finally:
             proc.terminate()
+    baseline, start, middle, end = map(profiles, (baseline, start, middle, end))
     for label, a, b in [("static", baseline, start), ("left", start, middle), ("right", middle, end),
                         ("return", start, end)]:
         print(label, end=" ")
