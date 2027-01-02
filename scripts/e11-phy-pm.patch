@@ -1,0 +1,15 @@
+--- a/drivers/phy/phy-core.c
++++ b/drivers/phy/phy-core.c
+@@ -193,8 +193,8 @@
+ void phy_pm_runtime_put(struct phy *phy)
+ {
+-	if (!phy)
+-		return;
+-
+-	pm_runtime_put(&phy->dev);
++	if (!phy || !pm_runtime_enabled(&phy->dev))
++		return;
++
++	pm_runtime_put(&phy->dev);
+ }
+ EXPORT_SYMBOL_GPL(phy_pm_runtime_put);
