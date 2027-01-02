@@ -54,10 +54,27 @@ def offset(a, b, *, detail=False):
     return best, scores[best], scores[0]
 
 
+def measure(label, a, b):
+    print(label, end=" ")
+    result = offset(a, b)
+    print("  strip dx (px):", end=" ")
+    bands = [offset([x], [y], detail=True)[0] for x, y in zip(a, b)]
+    print()
+    return result, bands
+
+
+def stable(a, b):
+    (dx, _, zero), bands = measure("static", profiles(a), profiles(b))
+    return abs(dx) <= 6 and zero >= .85 and sum(abs(x) <= 8 for x in bands) >= 5
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--supervised", action="store_true",
-                        help="Move four steps each way with an observer present")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--supervised", action="store_true",
+                      help="Move four steps each way with an observer present")
+    mode.add_argument("--supervised-once", choices=("left4", "right4"),
+                      help="One observed jog only, no return or holding current")
     args = parser.parse_args()
     if (PAN / "driver").resolve().name != "e11-pan":
         raise SystemExit("Wrong driver")
@@ -74,24 +91,25 @@ def main():
             with ThreadPoolExecutor(max_workers=1) as pool:
                 baseline = capture(proc.stdout, 12)
                 start = capture(proc.stdout, 12, seconds=2)
-                if not args.supervised:
+                if not args.supervised and not args.supervised_once:
                     offset(profiles(baseline), profiles(start))
                     return
-                middle = jog(pool, proc.stdout, "left4")
+                if not stable(baseline, start):
+                    raise SystemExit("Unstable baseline, no jog issued")
+                capture(proc.stdout, 8)  # drain frames queued during analysis
+                middle = jog(pool, proc.stdout, args.supervised_once or "left4")
                 held = capture(proc.stdout, 12, seconds=3)
-                end = jog(pool, proc.stdout, "right4")
+                if args.supervised:
+                    end = jog(pool, proc.stdout, "right4")
         finally:
             proc.terminate()
-    baseline, start, middle, held, end = map(profiles, (baseline, start, middle, held, end))
-    for label, a, b in [("static", baseline, start), ("left", start, middle),
-                        ("hold", middle, held), ("right", held, end),
-                        ("return", start, end)]:
-        print(label, end=" ")
-        offset(a, b)
-        print("  strip dx (px):", end=" ")
-        for first, second in zip(a, b):
-            offset([first], [second], detail=True)
-        print()
+    start, middle, held = map(profiles, (start, middle, held))
+    measure(args.supervised_once or "left4", start, middle)
+    measure("hold", middle, held)
+    if args.supervised:
+        end = profiles(end)
+        measure("right4", held, end)
+        measure("return", start, end)
 
 
 if __name__ == "__main__":
