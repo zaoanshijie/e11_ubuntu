@@ -29,8 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: 离线回归（不读取设备或私有镜像）
         run: |
+          python3 tools/dev/check-public.py
           python3 tools/test_system_mac.py
           python3 tools/dev/test-storage.py
+          for t in calibration detection policy resume; do python3 "scripts/test-pan-$t.py"; done
           python3 -m compileall -q tools
           for f in scripts/*.sh; do bash -n "$f"; done
       - name: 安装宿主依赖
@@ -54,7 +56,10 @@ jobs:
           dtc -@ -I dts -O dtb -o /tmp/bt.dtbo dts/e11-bt-lab.dtso
           fdtoverlay -i out/rk3566-e11.dtb -o /tmp/bt.dtb /tmp/bt.dtbo
           fdtget /tmp/bt.dtb /serial@fe650000/bluetooth device-wake-gpios
-          patch -d .work/kernel/src -p1 --dry-run --batch --fuzz=0 < scripts/e11-bt-pio.patch
+          for fix in phy-pm bt-pio; do
+            patch -d .work/kernel/src -p1 --dry-run -R -f --fuzz=0 < "scripts/e11-$fix.patch"
+          done
+          bash scripts/build-camera-dtb-lab.sh out/rk3566-e11.dtb
           dtc -I dtb -O dts -o /dev/null out/rk3566-e11.dtb
           echo "dtb size: $(stat -c%s out/rk3566-e11.dtb) bytes"
       - uses: actions/upload-artifact@v4
@@ -90,11 +95,23 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .work/kernel/src
-          key: kernel-build-${{ env.KERNEL_REF }}-${{ hashFiles('configs/e11.config', 'dts/rk3566-e11.dts') }}
+          key: kernel-build-${{ env.KERNEL_REF }}-${{ hashFiles('configs/e11.config', 'dts/rk3566-e11.dts', 'scripts/e11-*.patch') }}
           restore-keys: |
             kernel-build-${{ env.KERNEL_REF }}-
       - name: 编译 Image、DTB 与模块
-        run: bash scripts/build-kernel.sh full
+        run: |
+          git init -q .work/wifi
+          git -C .work/wifi fetch --depth=1 https://github.com/Cohen0415/rtl8822cs-driver.git 73e2a48b7632eeb9a78195d328e1fae39d9fc8ef
+          E11_WIFI_REPO="$PWD/.work/wifi" bash scripts/build-kernel.sh full
+          (cd out/e11-kernel/6.18.70/lab && sha256sum -c SHA256SUMS)
+          git -C .work/wifi archive --format=tar.gz -o "$PWD/out/rtl8822cs-source.tar.gz" FETCH_HEAD rtl8822cs
+          cp .work/kernel/linux-6.18.y-*.tar.gz out/linux-6.18.70-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e11-sources
+          path: out/*-source.tar.gz
+          compression-level: 0
+          if-no-files-found: error
       - name: 校验树外 NPU 模块
         run: |
           test -s out/rknpu.ko
@@ -102,7 +119,7 @@ jobs:
           test "$(modinfo -F version out/rknpu.ko)" = "0.9.8"
           test "$(modinfo -F license out/rknpu.ko)" = "GPL v2"
           modinfo -F vermagic out/rknpu.ko | grep -q "^$(cat out/kernel-version.txt) "
-          tar --zstd -tf out/e11-kernel-*.tar.zst | grep -q 'extra/rknpu.ko'
+          tar --zstd -tf out/e11-kernel-*.tar.zst | grep 'extra/rknpu.ko'
           cat out/e11-kernel-*.sha256
       - name: 记录产物摘要
         run: |
@@ -153,7 +170,9 @@ jobs:
           ls -lh out/ubuntu-rootfs.tar.zst
           head -12 out/rootfs-manifest.txt
           grep -E '^(rknn_|rknpu_)' out/rootfs-manifest.txt
-          tar --zstd -tf out/ubuntu-rootfs.tar.zst | grep -E '(usr/lib/librknnrt.so|usr/local/bin/rknn_bench|usr/include/rknn_api.h|etc/modules-load.d/rknpu.conf)$'
+          set -o pipefail
+          tar --zstd -tf out/ubuntu-rootfs.tar.zst | python3 tools/dev/check-public.py --inventory
+          grep -Fx rknn_runtime=omitted out/rootfs-manifest.txt
       - uses: actions/upload-artifact@v4
         with:
           name: e11-rootfs
@@ -174,7 +193,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            qemu-user-static binfmt-support gdisk e2fsprogs u-boot-tools \
+            qemu-user-static binfmt-support gdisk fdisk kmod e2fsprogs u-boot-tools \
             zstd xz-utils util-linux coreutils ca-certificates curl
       - uses: actions/download-artifact@v4
         with:
@@ -185,7 +204,10 @@ jobs:
           name: e11-rootfs
           path: out
       - name: 组装镜像
-        run: bash scripts/build-image.sh
+        run: |
+          bash scripts/build-image.sh
+          python3 tools/dev/check-usb-wifi.py out .work/image/kernel
+          cp out/e11-kernel-6.18.70.tar.zst out/e11-kernel-release.tar.zst
       - name: 产物摘要
         run: |
           cat out/image-manifest.txt
@@ -208,6 +230,8 @@ jobs:
             out/usb-boot.cmd
             out/usb-boot.scr
             out/usb-image-manifest.txt
+            out/rootfs-manifest.txt
+            out/e11-kernel-release.tar.zst
           if-no-files-found: error
 
   # 从源码重建引导区（Rockchip vendor U-Boot 2017.09，实验性，先产出 artifacts，不自动替换 Release）

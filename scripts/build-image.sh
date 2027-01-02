@@ -106,6 +106,13 @@ if [[ -n ${E11_BT_LOCAL:-} ]]; then
     sudo install -m644 "$bt"/rtl_bt/rtl8822es_{fw,config}.bin "$ROOTFS/usr/lib/firmware/rtl_bt/"
     test -x "$ROOTFS/usr/bin/btmgmt" || die 'BlueZ missing from private rootfs'
 fi
+if [[ -d $WORK/kernel/lab ]]; then
+    (cd "$WORK/kernel/lab" && sha256sum -c SHA256SUMS)
+    lab="$ROOTFS/opt/e11/lab"
+    sudo install -d "$lab"
+    sudo install -m644 "$WORK/kernel/lab/"* "$lab/"
+    sudo install -m755 "$ROOT/tools/"e11-pan*.py "$ROOT/scripts/"test-{camera-lab,camera-sequence,usb-boot-lab}.sh "$lab/"
+fi
 sudo install -Dm755 "$ROOT/tools/e11-storage.py" "$ROOTFS/usr/local/sbin/e11-info"
 sudo ln -sfn e11-info "$ROOTFS/usr/local/sbin/e11-install"
 
@@ -136,11 +143,13 @@ sudo rm -f "$ROOTFS/lib/modules/$KVER/build" "$ROOTFS/lib/modules/$KVER/source"
 sudo cp "$(command -v qemu-aarch64-static)" "$ROOTFS/usr/bin/qemu-aarch64-static"
 
 cleanup() {
-    set +e
-    sudo umount "$ROOTFS/dev/pts" 2>/dev/null
-    sudo umount "$ROOTFS/dev" 2>/dev/null
-    sudo umount "$ROOTFS/proc" 2>/dev/null
-    sudo umount "$ROOTFS/sys" 2>/dev/null
+    local path failed=0
+    for path in dev/pts dev proc sys; do
+        if mountpoint -q "$ROOTFS/$path"; then
+            sudo umount "$ROOTFS/$path" || failed=1
+        fi
+    done
+    return "$failed"
 }
 trap cleanup EXIT
 sudo mount --bind /dev "$ROOTFS/dev"

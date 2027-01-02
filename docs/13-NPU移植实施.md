@@ -94,7 +94,7 @@ CONFIG_DMABUF_HEAPS_CMA=y
 
 ## 3. 构建机验证记录（2026-12-29，x86_64 Ubuntu 24.04 + aarch64 GCC 15.2，未连接实机）
 
-环境：`vm@192.168.15.114`，4 vCPU / 7 GB，6.18.70 源码树（`modules_prepare` 已完成），交叉工具链解压在 `~/e11_npu/tc`。
+环境：`交叉编译主机`，4 vCPU / 7 GB，6.18.70 源码树（`modules_prepare` 已完成），交叉工具链解压在 `~/e11_npu/tc`。
 
 | 验证项 | 结果 |
 |---|---|

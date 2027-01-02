@@ -62,7 +62,7 @@ else
 fi
 # 实验室默认口令；首次登录后必须修改（见 docs/03-实施细则.md）
 echo 'e11:e11' | chpasswd
-echo 'root:e11' | chpasswd
+passwd -l root
 
 echo "[setup-rootfs] ssh"
 mkdir -p /etc/ssh/sshd_config.d
@@ -114,7 +114,27 @@ install -d /etc/systemd/system/{smartmontools,nvmf-autoconnect}.service.d
 printf '%s\n' '[Service]' 'Environment="smartd_opts=-q nodev0startup"' > /etc/systemd/system/smartmontools.service.d/20-e11.conf
 # The packaged unit already orders itself after modprobe@nvme_fabrics.
 printf '%s\n' '[Unit]' 'ConditionPathExists=/dev/nvme-fabrics' > /etc/systemd/system/nvmf-autoconnect.service.d/20-e11.conf
-systemctl enable ssh.socket
+mkdir -p /etc/systemd/system/ssh.service.d
+cat > /etc/systemd/system/e11-ssh-hostkeys.service <<'EOF'
+[Unit]
+Description=Create missing E11 SSH host keys
+After=local-fs.target
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/ssh.service.d/10-e11.conf <<'EOF'
+[Unit]
+Requires=e11-ssh-hostkeys.service
+After=e11-ssh-hostkeys.service
+EOF
+systemctl enable e11-ssh-hostkeys.service ssh.socket
 systemctl disable ssh.service 2>/dev/null || true
 systemctl enable NetworkManager.service
 systemctl enable systemd-resolved.service

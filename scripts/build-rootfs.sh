@@ -18,7 +18,16 @@ die() { echo "[build-rootfs] ERROR: $*" >&2; exit 1; }
 [ "$(id -u)" -ne 0 ] || die "请以普通用户运行，脚本内部按需使用 sudo"
 command -v sudo >/dev/null || die "需要 sudo"
 command -v qemu-aarch64-static >/dev/null || die "缺少 qemu-aarch64-static（qemu-user-static）"
+case ${E11_RKNN:-0} in
+0) ;;
+1)
+RKNN_CROSS="${CROSS_COMPILE:-aarch64-linux-gnu-}"
+printf '#include <stdio.h>\n' | "${RKNN_CROSS}gcc" -x c -fsyntax-only - \
+    || die "请先安装 gcc-aarch64-linux-gnu 和 libc6-dev-arm64-cross"
 
+;;
+*) die "invalid E11_RKNN" ;;
+esac
 mkdir -p "$OUT" "$WORK"
 TARBALL="$WORK/$UBUNTU_TARBALL"
 if [ ! -s "$TARBALL" ]; then
@@ -34,6 +43,11 @@ log "解压 Ubuntu Base 到 $ROOTFS"
 sudo rm -rf "$ROOTFS"
 sudo mkdir -p "$ROOTFS"
 sudo tar -xpf "$TARBALL" -C "$ROOTFS" --numeric-owner
+
+if [[ -n ${E11_DEB_CACHE:-} ]]; then
+    sudo mkdir -p "$ROOTFS/var/cache/apt/archives"
+    sudo cp "$E11_DEB_CACHE"/*.deb "$ROOTFS/var/cache/apt/archives/"
+fi
 
 # ---- apt 源（ports.ubuntu.com）----
 sudo tee "$ROOTFS/etc/apt/sources.list.d/ubuntu.sources" >/dev/null <<'EOF'
@@ -78,11 +92,13 @@ sudo chmod 0755 "$ROOTFS/tmp/setup-rootfs.sh"
 sudo cp "$(command -v qemu-aarch64-static)" "$ROOTFS/usr/bin/qemu-aarch64-static"
 
 cleanup() {
-    set +e
-    sudo umount "$ROOTFS/dev/pts" 2>/dev/null
-    sudo umount "$ROOTFS/dev" 2>/dev/null
-    sudo umount "$ROOTFS/proc" 2>/dev/null
-    sudo umount "$ROOTFS/sys" 2>/dev/null
+    local path failed=0
+    for path in dev/pts dev proc sys; do
+        if mountpoint -q "$ROOTFS/$path"; then
+            sudo umount "$ROOTFS/$path" || failed=1
+        fi
+    done
+    return "$failed"
 }
 trap cleanup EXIT
 
@@ -111,6 +127,7 @@ fi
 cleanup
 trap - EXIT
 
+if [[ ${E11_RKNN:-0} == 1 ]]; then
 # ---- NPU 用户态：librknnrt 2.5.0 + rknn_api.h + rknn_bench ----
 # 运行库/头文件来自 drivers/npu/rknn/（入库，SHA256 固定）；rknn_bench 交叉编译后安装。
 log "安装 RKNN 运行时（librknnrt 2.5.0）与 rknn_bench"
@@ -120,8 +137,6 @@ RKNN_SHA256="4b6cc575bedf8952b13db4b1190fa3b3d2ac213f00be774ff6ccd19d651970c0"
 [ -s "$RKNN_SO" ] || die "缺少 $RKNN_SO"
 echo "$RKNN_SHA256  $RKNN_SO" | sha256sum -c - || die "librknnrt 2.5.0 SHA256 校验失败"
 [ -s "$RKNN_DIR/rknn_bench.c" ] && [ -s "$RKNN_DIR/include/rknn_api.h" ] || die "缺少 drivers/npu/rknn 源码/头文件"
-RKNN_CROSS="${CROSS_COMPILE:-aarch64-linux-gnu-}"
-command -v "${RKNN_CROSS}gcc" >/dev/null || die "缺少交叉编译器 ${RKNN_CROSS}gcc（Debian/Ubuntu: gcc-aarch64-linux-gnu libc6-dev-arm64-cross）"
 sudo install -D -m 0644 "$RKNN_SO" "$ROOTFS/usr/lib/librknnrt.so"
 sudo install -D -m 0644 "$RKNN_DIR/include/rknn_api.h" "$ROOTFS/usr/include/rknn_api.h"
 # librknnrt.so 依赖 libstdc++.so.6，但仅装 gcc-aarch64-linux-gnu 的构建机可能没有 aarch64 libstdc++；
@@ -138,6 +153,9 @@ for f in usr/lib/librknnrt.so usr/include/rknn_api.h usr/local/bin/rknn_bench et
 done
 log "RKNN 安装完成: /usr/lib/librknnrt.so ($RKNN_SHA256), /usr/local/bin/rknn_bench, /usr/include/rknn_api.h"
 
+fi
+# SSH host keys belong to a single installation, never to a release image.
+sudo rm -f "$ROOTFS"/etc/ssh/ssh_host_*_key{,.pub}
 # ---- 清理构建期文件 ----
 sudo rm -f "$ROOTFS/usr/bin/qemu-aarch64-static" "$ROOTFS/tmp/setup-rootfs.sh"
 sudo rm -f "$ROOTFS/etc/resolv.conf"
@@ -155,9 +173,13 @@ sudo tar --numeric-owner --xattrs --acls -C "$ROOTFS" -cf - . \
     echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "rootfs_archive=ubuntu-rootfs.tar.zst"
     echo "rootfs_sha256=$(sha256sum "$OUT/ubuntu-rootfs.tar.zst" | awk '{print $1}')"
+    if [[ ${E11_RKNN:-0} == 1 ]]; then
     echo "rknn_runtime=librknnrt-2.5.0-aarch64.so -> /usr/lib/librknnrt.so"
     echo "rknn_runtime_sha256=$RKNN_SHA256"
     echo "rknn_bench=/usr/local/bin/rknn_bench"
+    else
+        echo "rknn_runtime=omitted"
+    fi
     echo "rknpu_autoload=/etc/modules-load.d/rknpu.conf"
     echo "package_count=$(wc -l < "$WORK/rootfs-packages.txt")"
     echo "--- installed packages ---"

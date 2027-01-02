@@ -220,7 +220,8 @@ function Invoke-UsbFlash {
     param(
         [int]$Number,
         [string]$Path,
-        [bool]$DoVerify
+        [bool]$DoVerify,
+        $SelectedDisk
     )
 
     $disk = Get-Disk -Number $Number -ErrorAction Stop
@@ -249,6 +250,9 @@ function Invoke-UsbFlash {
         }
     }
 
+    if ($SelectedDisk -and $SelectedDisk.UniqueId -ne $disk.UniqueId) { throw '目标已变化，请刷新磁盘列表' }
+    if ($disk.LogicalSectorSize -ne 512 -or $disk.IsReadOnly) { throw '需要可写的 512 字节逻辑扇区 USB 盘' }
+    if ($uncompSize -ne 11205083136) { throw '镜像长度不符合 RC8 USB 布局' }
     $extra = ''
     if ($uncompSize -gt 0) { $extra = ', 解压后 ' + (Format-Size $uncompSize) }
     Write-Log ("镜像文件: {0} ({1}{2})" -f $img.Name, (Format-Size $img.Length), $extra)
@@ -264,13 +268,19 @@ function Invoke-UsbFlash {
         }
         Write-Log "镜像 SHA256 正确: $actual"
     } else {
-        Write-Log "未发现 $($img.Name).sha256 旁文件，跳过镜像哈希校验"
+        if ($isZst) { throw '请同时下载同名 .sha256 校验文件并放在镜像旁' }
+        Write-Log '裸镜像需事先核对来源和摘要'
     }
 
+    $current = Get-Disk -Number $Number -ErrorAction Stop
+    if ($current.IsBoot -or $current.IsSystem -or $current.BusType -ne 'USB' -or
+        $current.UniqueId -ne $disk.UniqueId -or $current.Size -ne $disk.Size -or
+        $current.SerialNumber -ne $disk.SerialNumber -or $current.IsReadOnly) {
+        throw '目标磁盘变化，请刷新并重新确认'
+    }
     Set-Status '清理 U 盘分区/卷...'
     Write-Log '清空 U 盘原有分区表与数据（不可恢复）...'
     try { Set-Disk -Number $Number -IsOffline $false -ErrorAction SilentlyContinue } catch { }
-    try { Set-Disk -Number $Number -IsReadOnly $false -ErrorAction SilentlyContinue } catch { }
     Dismount-DiskVolumes -Number $Number
     try {
         Clear-Disk -Number $Number -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop
@@ -309,7 +319,15 @@ function Invoke-UsbFlash {
             $proc = [System.Diagnostics.Process]::Start($psi)
             $errTask = $proc.StandardError.ReadToEndAsync()
             $outStream = $proc.StandardOutput.BaseStream
-            while (($n = $outStream.Read($buf, 0, $buf.Length)) -gt 0) {
+            while ($true) {
+                $n = 0
+                while ($n -lt $buf.Length) {
+                    $part = $outStream.Read($buf, $n, $buf.Length - $n)
+                    if ($part -eq 0) { break }
+                    $n += $part
+                }
+                if ($n -eq 0) { break }
+                if (($n % 512) -or ($written + $n -gt $uncompSize)) { throw '解压长度异常' }
                 $fs.Write($buf, 0, $n)
                 [void]$sha.TransformBlock($buf, 0, $n, $buf, 0)
                 $written += [UInt64]$n
@@ -339,7 +357,7 @@ function Invoke-UsbFlash {
             }
         }
 
-        if ($written -eq 0) { throw '没有写入任何数据（镜像为空？）' }
+        if ($written -ne $uncompSize) { throw '镜像写入长度异常' }
         [void]$sha.TransformFinalBlock((New-Object byte[] 0), 0, 0)
         $writeHash = ([BitConverter]::ToString($sha.Hash)).Replace('-', '').ToUpperInvariant()
         $fs.Flush($true)
@@ -499,6 +517,7 @@ $form.Controls.Add($chkConfirm)
 $chkVerify = New-Object Windows.Forms.CheckBox
 $chkVerify.Text = '写入后回读 U 盘并校验 SHA256（更稳妥，但会明显增加等待时间）'
 $chkVerify.AutoSize = $true
+$chkVerify.Checked = $true
 $chkVerify.Location = New-Object Drawing.Point(16, 242)
 $form.Controls.Add($chkVerify)
 
@@ -622,7 +641,7 @@ $btnFlash.Add_Click({
         $logBox.Clear()
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
-            Invoke-UsbFlash -Number ([int]$d.Number) -Path $path -DoVerify ([bool]$chkVerify.Checked)
+            Invoke-UsbFlash -Number ([int]$d.Number) -Path $path -SelectedDisk $d -DoVerify ([bool]$chkVerify.Checked)
             $sw.Stop()
             $status.Text = ("全部完成，用时 {0:N0} 秒" -f $sw.Elapsed.TotalSeconds)
             Write-Log ("全部完成（总耗时 {0:N0} 秒）" -f $sw.Elapsed.TotalSeconds)

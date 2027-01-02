@@ -2,7 +2,7 @@
 
 E11 的 WiFi 芯片为 **Realtek RTL8822ES**（SDIO `024C:A822`）。主线 `rtw88` 的 SDIO 表只有 8822BS/8822CS，不含 8822ES；旧项目实测使用 Realtek 官方 out-of-tree 驱动 `88x2es`（版本 `v5.15.0.1-36-g081fbcc78.20221018_COEX20220722-0000`），移植到 6.18 后工作正常（扫描 29 AP、无 IQK/DACK 报错）。
 
-**本仓库不包含该驱动源码与固件**（第三方许可、体积原因）。请自行获取：
+RC8 使用[固定提交和构建入口](../../docs/port/wifi.md)，USB 镜像含模块，Release 附源码。下列为历史手工步骤。
 
 ```bash
 git clone --depth 1 --branch RTL8822ES_RTL8822CS-VE_WiFi_linux_v6.1-20260513 \

@@ -1,5 +1,13 @@
 # e11_ubuntu
 
+## E11 Ubuntu 24.04.5 · Linux 6.18.70 · RC8
+
+**[下载完整 USB 验证版](https://github.com/zaoanshijie/e11_ubuntu/releases/tag/usb-v0.1.8-rc8)** · [重刷、回退和新机首测](docs/E11-RC8.md) · [当前状态](docs/STATUS.md) · [操作记录](docs/verification-20270101.md) · [发布检查](docs/release-audit.md)
+
+先重刷旧机测试 U 盘。请保留可用引导和独立回退盘，勿将 USB 镜像写入 eMMC。内置 Wi-Fi，显示、音频、摄像头、云台和蓝牙实验文件位于 /opt/e11/lab。原厂蓝牙固件需本地准备。初次启动在隔离网络立即修改 e11 口令，串口核对新生成的 SSH 主机指纹。
+
+以下按历史记录保留，涉及分区和安装的操作请以 RC8 手册为准。
+
 ## 2027-01-01 · 集成 RC7（源码与诊断工具预发布）
 
 **[当前状态、测试边界、下一步](docs/STATUS.md)** · [集成发布说明](docs/release-notes/integration-v0.1.8-rc7.md) · [主分支 CI](https://github.com/zaoanshijie/e11_ubuntu/actions/workflows/build.yml)

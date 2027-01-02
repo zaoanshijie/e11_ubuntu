@@ -40,6 +40,6 @@
 
 Windows 需要 Python 3、Tk 和 OpenSSH。构建机需要 Python 3、pyserial、已验证的 SSH 主机密钥和已配置的密钥登录。将 `tools/console/pan_bridge.py` 放到构建机 `~/.local/share/e11-pan-cal10/`。同目录的私有 `board.guard` 由实验环境管理员配置，只允许目标旧机、指定内核和实验盘。它是一条可信的串口 shell 条件链，失败时须返回非零，禁止放入用户输入或提交设备标识。助手独占 /dev/ttyUSB0，1500000，使用已经登录的旧机串口，不开放服务端口。
 
-实验板须使用联合 DTB 和匹配模块。现场确认后手动加载 `insmod ./pan.ko allow_jog=1 calibration=1`。标定模式拒绝普通 left4/right4。通过 calibration_state 读取相对位置、端点和会话预算。界面按格发出指令，每次均复核前后状态。普通 stop 仍可锁定驱动，界面 Esc 只取消尚未下发的指令。板端也可单独运行 `python3 tools/e11-pan-calibrate.py --live`，不要与面板同时使用。板端终端模式可用 reuse 复用本模式保存的行程比例，仍须现场重新确认首端。
+实验板须使用联合 DTB 和匹配模块。现场确认后手动加载 `insmod ./e11_pan.ko allow_jog=1 calibration=1`。标定模式拒绝普通 left4/right4。通过 calibration_state 读取相对位置、端点和会话预算。界面按格发出指令，每次均复核前后状态。普通 stop 仍可锁定驱动，界面 Esc 只取消尚未下发的指令。板端也可单独运行 `python3 tools/e11-pan-calibrate.py --live`，不要与面板同时使用。板端终端模式可用 reuse 复用本模式保存的行程比例，仍须现场重新确认首端。
 
-离线运行 `python scripts/test-pan-calibration.py`、`python scripts/test-pan-panel.py`（需 Tk），Linux 构建机运行 `python3 scripts/test-pan-policy.py`。实机测试过标记、重复标记拒绝和急停，首次左移一格已返回计数。完整双端和角度精度需现场确认。
+离线运行 `python scripts/test-pan-calibration.py`、`python scripts/test-pan-panel.py`（需 Tk），Linux 构建机运行 `python3 scripts/test-pan-policy.py`。实机测试过标记、重复标记拒绝和急停，首次左移一格已返回计数。旧机双端已人工确认，绝对角度精度仍待量具验证。

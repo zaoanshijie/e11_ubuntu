@@ -256,12 +256,16 @@ int rknpu_devfreq_init(struct rknpu_device *rknpu_dev)
 		}
 	}
 
-	rknpu_dev->current_freq = clk_get_rate(rknpu_dev->clks[0].clk);
+	/*
+	 * SCMI may round an OPP (e.g. 600 MHz) to 594 MHz. devfreq uses
+	 * exact OPP table indices for transition statistics. Keep the OPP
+	 * selected above and let devfreq own previous_freq after registration.
+	 * The raw clock is still available through debugfs.
+	 */
 	rknpu_dev->ondemand_freq = rknpu_dev->current_freq;
 	if (rknpu_dev->vdd)
 		rknpu_dev->current_volt = regulator_get_voltage(rknpu_dev->vdd);
 
-	rknpu_dev->devfreq->previous_freq = rknpu_dev->current_freq;
 	if (rknpu_dev->devfreq->suspend_freq)
 		rknpu_dev->devfreq->resume_freq = rknpu_dev->current_freq;
 	rknpu_dev->devfreq->last_status.current_frequency =
@@ -269,8 +273,9 @@ int rknpu_devfreq_init(struct rknpu_device *rknpu_dev)
 	rknpu_dev->devfreq->last_status.total_time = 1;
 	rknpu_dev->devfreq->last_status.busy_time = 1;
 
-	LOG_DEV_INFO(dev, "devfreq enabled, initial freq: %lu Hz, volt: %lu uV\n",
-		     rknpu_dev->current_freq, rknpu_dev->current_volt);
+	LOG_DEV_INFO(dev, "devfreq enabled, OPP: %lu Hz, clock: %lu Hz, volt: %lu uV\n",
+		     rknpu_dev->current_freq, clk_get_rate(rknpu_dev->clks[0].clk),
+		     rknpu_dev->current_volt);
 
 	return 0;
 

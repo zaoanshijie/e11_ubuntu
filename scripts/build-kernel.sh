@@ -10,6 +10,7 @@
 #   KERNEL_SRC   已有源码树路径（可选；设置后跳过下载/解压，仍会复制 DTS 与合并配置）
 #   OUT          输出目录（默认 <repo>/out）
 #   WORK         工作目录（默认 <repo>/.work/kernel）
+#   E11_WIFI_REPO 本地 rtl8822cs-driver Git 仓库，full 构建可选
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,6 +25,11 @@ export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 
 log() { echo "[build-kernel] $*"; }
 die() { echo "[build-kernel] ERROR: $*" >&2; exit 1; }
+
+if [[ $MODE == full && -n ${E11_WIFI_REPO:-} ]]; then
+    E11_WIFI_REPO=$(realpath -e "$E11_WIFI_REPO")
+    export E11_WIFI_REPO
+fi
 
 command -v "${CROSS_COMPILE}gcc" >/dev/null || die "缺少交叉编译器 ${CROSS_COMPILE}gcc（Debian/Ubuntu: gcc-aarch64-linux-gnu）"
 command -v dtc >/dev/null || die "缺少 dtc（device-tree-compiler）"
@@ -59,6 +65,14 @@ else
 fi
 
 cd "$SRC"
+for fix in phy-pm bt-pio; do
+    file="$ROOT/scripts/e11-$fix.patch"
+    if patch -p1 --batch --forward --fuzz=0 --dry-run < "$file"; then
+        patch -p1 --batch --forward --fuzz=0 < "$file"
+    else
+        patch -p1 --force --reverse --fuzz=0 --dry-run < "$file"
+    fi
+done
 KVER="$(make -s ARCH=arm64 kernelversion)"
 log "内核源码树: $SRC，版本: $KVER"
 [ "$KVER" = "6.18.70" ] || log "注意: 内核版本不是已验证的 6.18.70，模块与文档需同步更新"
@@ -176,6 +190,15 @@ mkdir -p "$STAGE/modules/lib/modules/$KVER/extra"
 cp "$NPU_BUILD/rknpu.ko" "$STAGE/modules/lib/modules/$KVER/extra/rknpu.ko"
 cp "$NPU_BUILD/rknpu.ko" "$OUT/rknpu.ko"
 [ -s "$STAGE/modules/lib/modules/$KVER/extra/rknpu.ko" ] || die "rknpu.ko 注入 staging 失败"
+
+if [[ -n ${E11_WIFI_REPO:-} ]]; then
+    log "构建固定版本 88x2es"
+    bash "$ROOT/scripts/build-wifi-local.sh" "$PWD" "$STAGE/modules/lib/modules/$KVER/extra/88x2es.ko"
+fi
+
+if [[ ${E11_LAN_ALIAS:-ethernet0} == ethernet0 ]]; then
+    KDIR="$PWD" bash "$ROOT/scripts/build-extras.sh" "$STAGE"
+fi
 
 log "打包 out/e11-kernel-$KVER.tar.zst"
 tar --sort=name --owner=0 --group=0 --numeric-owner \

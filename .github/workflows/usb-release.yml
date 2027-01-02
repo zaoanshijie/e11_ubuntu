@@ -1,0 +1,52 @@
+name: usb-release
+on:
+  push:
+    tags: ['usb-v0.1.8-rc8']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assemble exact main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/main
+          id=$(gh run list --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [[ $id =~ ^[0-9]+$ ]]
+          gh run download "$id" --name e11-image --dir input
+          gh run download "$id" --name e11-sources --dir input
+          gh release download integration-v0.1.8-rc6 -p E11-UBoot-0.1.8-rc6.zip -D input
+          gh release download v1.5.6 -R facebook/zstd -p zstd-v1.5.6-win64.zip -D input
+          bash scripts/package-usb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          compression-level: 0
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Publish tested assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "E11 Ubuntu 24.04.5 · 0.1.8 RC8 完整 USB 镜像与开发套件" --notes-file notes.md SHA256SUMS $(awk '{print $2}' SHA256SUMS)
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [(.digest|sub("^sha256:";"")), .name] | join("  ")' | sha256sum -c -
