@@ -23,8 +23,17 @@ def report(s):
             f"软件范围 [{s.lo+1}, {s.hi-1}] 格，记录时位置 {s.pos} 格，约 {s.angle(s.pos):.1f}°")
 
 
+def resume_state(state):
+    if not (state["left"] and state["right"] and not state["stopped"]
+            and -64 <= state["low"] < 0 and state["high"] == state["offset"]
+            and state["high"] - state["low"] == 64):
+        raise ValueError("旧端点或当前位置不匹配，不能续标。")
+    return dict(state, right=0, high=0, remaining=192)
+
+
 class Panel:
-    def __init__(self, root, host, output):
+    def __init__(self, root, host, output, resume=False):
+        self.resume = resume
         self.root, self.host, self.output = root, host, output
         self.state = self.scale = self.goal = self.proc = None
         self.busy = self.cancelled = False
@@ -113,9 +122,9 @@ class Panel:
                         raise RuntimeError("连接关闭或设备拒绝指令。请检查串口、驱动及当前位置。")
                     state = json.loads(raw)
                 elif key == "status":
-                    state = dict(offset=0, low=0, high=0, left=0, right=0, remaining=192, stopped=0)
+                    state = dict(offset=0, low=0, high=0, left=0, right=0, remaining=384, stopped=0)
                 else:
-                    state = apply(self.state, key, False)
+                    state = resume_state(self.state) if key == "resume" else apply(self.state, key, False)
                 self.events.put(state)
             except Exception as exc:
                 self.events.put(exc)
@@ -131,7 +140,25 @@ class Panel:
         try:
             if isinstance(state, Exception):
                 raise state
-            if state["stopped"] or (key != "status" and state != apply(self.state, key, False)):
+            if key == "status" and self.resume:
+                self.resume = False
+                if state["right"]:
+                    resume_state(state)
+                    msg = (f"左端 {state['low']}，旧右端 {state['high']}。\n"
+                           "请确认镜头自上次标记后未移动、未断电，右端仍有余量。\n"
+                           "将更换内存中的云台模块，保留左端及计数，清除旧右端。不会转动。")
+                    if not messagebox.askyesno("继续右端标定", msg, default="no"):
+                        self.close()
+                        return
+                    self.state = state
+                    self.note.set("正在载入续标模块，请保持供电。")
+                    self.send("resume")
+                    return
+                if not state["left"] or state["offset"] - state["low"] < 64:
+                    raise ValueError("未找到可继续的左端记录。")
+            expected = (resume_state(self.state) if key == "resume" else
+                        apply(self.state, key, False) if key != "status" else state)
+            if state["stopped"] or state != expected:
                 raise RuntimeError("设备已锁定或计数不一致。请检查机械位置。")
             self.state = state
             if key in ("l", "r"):
@@ -140,7 +167,7 @@ class Panel:
             else:
                 self.scale = Scale(state)
             self.show()
-            if self.scale.full and self.host:
+            if self.scale.full and self.host and key != "status":
                 tmp = self.output.with_suffix(".tmp")
                 tmp.write_text(report(self.scale) + "\n", encoding="utf-8-sig")
                 tmp.replace(self.output)
@@ -158,7 +185,9 @@ class Panel:
         self.info.set(s.describe().replace("None", "未标"))
         self.bar["value"] = max(0, min(180, s.angle(s.pos))) if s.pitch else 0
         if s.full:
-            self.note.set("两端已标定。两端各留一格。" + ("结果已保存到 " + str(self.output) if self.host else "模拟不保存。"))
+            self.note.set("两端已标定。两端各留一格。" + ("结果文件 " + str(self.output) if self.host else "模拟不保存。"))
+        elif s.lo is not None and s.pos - s.lo >= 64:
+            self.note.set(f"从 L 已走 {s.pos-s.lo} 格。请逐格向 R 移动，确认实际余量后再标记 R。")
         elif s.lo is not None or s.hi is not None:
             self.note.set("向另一端走。参考比例仅供估算，最后约 30° 请逐格微调。" if s.pitch else
                           "只允许向另一端移动。可以逐格走，也可设置参考角。")
@@ -195,6 +224,11 @@ class Panel:
         try:
             if cmd in ("L", "R"):
                 apply(self.state, cmd, False)
+                span = (self.scale.pos - self.scale.lo if cmd == "R" and self.scale.lo is not None
+                        else self.scale.hi - self.scale.pos if cmd == "L" and self.scale.hi is not None else 0)
+                if span in (64, 128) and not messagebox.askyesno(
+                        "核实实际位置", "该格数恰好与软件上限重合。请确认已实际到端，未因软件拒绝而误标。", default="no"):
+                    return
                 if messagebox.askyesno("确认端点", f"当前位置是 {cmd} 方向最后可达位置，且没有丢步？本次标记不可修改。", default="no"):
                     self.send(cmd)
                 return
@@ -229,8 +263,9 @@ class Panel:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", help="SSH build host, omit for simulation")
+    parser.add_argument("--resume-right", action="store_true", help="Continue from the old 64-jog cap")
     parser.add_argument("--output", type=Path, default=Path.cwd() / "e11-pan-result.txt")
     args = parser.parse_args()
     root = tk.Tk()
-    Panel(root, args.host, args.output)
+    Panel(root, args.host, args.output, args.resume_right)
     root.mainloop()

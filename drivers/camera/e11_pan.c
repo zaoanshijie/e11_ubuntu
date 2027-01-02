@@ -12,8 +12,13 @@ module_param(allow_jog, bool, 0400);
 MODULE_PARM_DESC(allow_jog, "Enable supervised four-step tests only");
 
 #define PAN_MAX_JOGS 5
-#define PAN_CAL_SPAN 64
-#define PAN_CAL_BUDGET 192
+#define PAN_CAL_SPAN 128
+#define PAN_CAL_BUDGET 384
+/* One-time continuation of a verified 64-jog traversal on the same boot. */
+static int resume_left;
+static bool resumed;
+module_param(resume_left, int, 0400);
+MODULE_PARM_DESC(resume_left, "Continue old span cap from left offset -64..-1, zero disables");
 static bool calibration;
 module_param(calibration, bool, 0400);
 MODULE_PARM_DESC(calibration, "Exclusive manual endpoint calibration, requires allow_jog");
@@ -307,6 +312,7 @@ static int pan_probe(struct spi_device *spi)
 	int ret;
 
 	if (spi->mode || spi->max_speed_hz > 1000000 ||
+	    resume_left > 0 || resume_left < -64 || (resume_left && !calibration) ||
 	    (calibration && (!allow_jog || left_limit || right_limit)) ||
 	    left_limit > PAN_MAX_JOGS || right_limit > PAN_MAX_JOGS)
 		return -EINVAL;
@@ -325,6 +331,16 @@ static int pan_probe(struct spi_device *spi)
 	timer_setup(&pan->cutoff, pan_timeout, 0);
 	mutex_init(&pan->lock);
 	spin_lock_init(&pan->gate);
+	if (resume_left) {
+		if (resumed)
+			return -ESTALE;
+		resumed = true;
+		pan->marked_left = true;
+		pan->low = resume_left;
+		pan->offset = resume_left + 64;
+		/* Reserve the entire previous session budget conservatively. */
+		pan->used = 192;
+	}
 	spi_set_drvdata(spi, pan);
 	return 0;
 }

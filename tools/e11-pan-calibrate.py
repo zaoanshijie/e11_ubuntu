@@ -32,8 +32,8 @@ class Scale:
         if self.full or (self.lo is None and self.hi is None):
             raise ValueError("请先标记一端，标完两端后无需参考角。")
         n = self.pos - self.lo if self.lo is not None else self.hi - self.pos
-        if n < 3 or not 15 <= degrees <= 165 or not 4 <= 180*n/degrees <= 64:
-            raise ValueError("至少走三格，参考角应在 15° 至 165°，估算总行程应为 4 至 64 格。")
+        if n < 3 or not 15 <= degrees <= 165 or not 4 <= 180*n/degrees <= 128:
+            raise ValueError("至少走三格，参考角应在 15° 至 165°，估算总行程应为 4 至 128 格。")
         self.pitch = degrees / n
 
     def angle(self, pos):
@@ -67,12 +67,15 @@ class Scale:
                     goal = min(goal, self.lo + math.floor(150/self.pitch))
                 else:
                     goal = max(goal, self.hi - math.floor(150/self.pitch))
-        if abs(goal) > 64 or abs(goal - self.pos) > self.remaining:
+        if (abs(goal) > 128 or (self.lo is not None and goal > self.lo+128)
+                or (self.hi is not None and goal < self.hi-128)):
+            raise ValueError("达到软件行程上限，请停止并反馈，不要据此标记机械端点。")
+        if abs(goal - self.pos) > self.remaining:
             raise ValueError("超出本次会话余量。")
-        if self.lo is not None and (goal <= self.lo or goal > self.lo+64 or
+        if self.lo is not None and (goal <= self.lo or
                                     (not self.full and goal < self.pos)):
             raise ValueError("左端保护或标定方向限制。")
-        if self.hi is not None and (goal >= self.hi or goal < self.hi-64 or
+        if self.hi is not None and (goal >= self.hi or
                                     (not self.full and goal > self.pos)):
             raise ValueError("右端保护或标定方向限制。")
         return goal
@@ -101,8 +104,8 @@ def apply(state, cmd, live):
         if state[side]:
             raise ValueError("该端已锁定。")
         after[side], after[bound] = 1, state["offset"]
-        if after["left"] and after["right"] and not 4 <= after["high"]-after["low"] <= 64:
-            raise ValueError("总行程不在 4 至 64 格内。")
+        if after["left"] and after["right"] and not 4 <= after["high"]-after["low"] <= 128:
+            raise ValueError("总行程不在 4 至 128 格内。")
         wire = "mark-" + side
     else:
         after["offset"] = Scale(state).target(cmd)
@@ -137,7 +140,7 @@ def ask(prompt):
 
 def session(live):
     state = read_state() if live else dict(offset=0, low=0, high=0, left=0, right=0,
-                                           remaining=192, stopped=0)
+                                           remaining=384, stopped=0)
     scale = Scale(state)
     print("实机标定" if live else "模拟模式，未连接电机")
     print(HELP)
@@ -173,7 +176,7 @@ def session(live):
                     raise ValueError("未保存过行程，请先完成一次双端标定。")
                 saved = json.loads(PROFILE.read_text())
                 if (scale.full or (scale.lo is None and scale.hi is None) or
-                        type(saved.get("span")) is not int or not 4 <= saved["span"] <= 64 or
+                        type(saved.get("span")) is not int or not 4 <= saved["span"] <= 128 or
                         saved.get("version") != 1 or saved.get("jog_units") != 4):
                     raise ValueError("须先确认一个端点并有匹配的历史行程。")
                 scale.pitch = 180 / saved["span"]

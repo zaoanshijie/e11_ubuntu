@@ -110,8 +110,14 @@ int main(void) {
     }
     state=(struct e11_pan){0};
     assert(cal("mark-left")==1);
-    for(int i=0; i<64; i++) assert(cal("cal-right4")==1);
+    for(int i=0; i<PAN_CAL_SPAN; i++) assert(cal("cal-right4")==1);
     assert(cal("cal-right4")==-ERANGE);
+    state=(struct e11_pan){.offset=27,.low=-37,.marked_left=true,.used=192};
+    assert(cal("cal-left4")==-ERANGE);
+    assert(cal("cal-right4")==1 && state.offset==28);
+    assert(cal("mark-right")==1 && state.high==28);
+    assert(cal("cal-right4")==-ERANGE);
+    assert(cal("cal-left4")==1 && state.offset==27);
     puts("PASS: both endpoint orders, margin, span and session cap");
     printf("PASS: %u decisions, cooldown, I/O failure and latch\n", checks);
 }

@@ -6,6 +6,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 code = runpy.run_path(str(Path(__file__).resolve().parents[1] / "tools/windows/pan-panel.py"))
+old = dict(offset=27, left=1, right=1, low=-37, high=27, remaining=91, stopped=0)
+partial = code["resume_state"](old)
+assert partial["low"] == -37 and partial["offset"] == 27 and not partial["right"]
+for bad in (dict(offset=26), dict(stopped=1), dict(low=-36), dict(right=0)):
+    try:
+        code["resume_state"](dict(old, **bad))
+    except ValueError:
+        continue
+    raise AssertionError(bad)
 root = tk.Tk()
 root.withdraw()
 panel = code["Panel"](root, None, None)
@@ -38,5 +47,14 @@ with patch.object(code["messagebox"], "askyesno", return_value=True), \
         panel.command(key)
         wait()
     assert panel.scale.pos == 6 and panel.scale.full
+    print(code["report"](panel.scale))
+    panel.state = old
+    panel.send("resume")
+    wait()
+    assert panel.state == partial
+    for key in ("r", "r", "R"):
+        panel.command(key)
+        wait()
+    assert panel.scale.hi == 29 and panel.scale.target("center") == -4
     print(code["report"](panel.scale))
     panel.close()
