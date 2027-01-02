@@ -1,5 +1,11 @@
 # USB-A 与组合 PHY1
 
+## 旧机 USB-A 复核
+
+Innostor 测试盘在 xHCI 下以 480 Mbit/s 枚举，根为 sda2。两次直读启动分区前 128 MiB 分别为 28.0 和 27.4 MB/s。随后两组各三轮读完整个 380 MiB 启动分区，摘要一致。SCSI ioerr_cnt 初值为 1，期间无增量，来源未定。根分区 ext4 错误数为 0，未见断连、复位或 I/O 报错。仅确认当前 USB 2.0 启动及读取路径，未验证 SuperSpeed 或 Type-C。
+
+在上述布局以 root 运行 `bash scripts/test-usb-boot-lab.sh`。脚本要求 sda1 未挂载，使用直接读取并检查每轮摘要和错误计数。另查 `lsusb -t` 和内核日志。
+
 **问题与资料**：仅修改 boot_targets 不能保证 U 盘可见。参见 [PHY 补丁](../../uboot/usbboot/e11-phy.patch)、[USB 供电和扫描](../../uboot/usbboot/usbboot.patch) 与提交 be5a8b4。按 E11 USB-A 走 combo PHY1，并限制端口复位轮询，避免坏盘无限等待。
 
 **结果**：与 0f76aec 的密实 Image、独立根 UUID 配套，旧机插盘可到 USB 根。USB-A 读取成功不代表 Type-C 主机或下载模式已验。
